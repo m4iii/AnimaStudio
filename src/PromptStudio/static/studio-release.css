@@ -1,34 +1,93 @@
-.mast .brand { margin-right: clamp(8px, 1.75vw, 30px); }
+/* Anchored at the version button, shared by the light and dark workbench. */
+.mast .brand { margin-right: clamp(12px, 1.75vw, 30px); }
+#studioVersion, #studioGitHub, #releasePage, #releaseCheck {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1);
+  border-radius: var(--round); white-space: nowrap; text-decoration: none;
+  transition: background-color .14s, color .14s;
+}
 #studioVersion {
-  font: 550 12px/1.2 "Segoe UI",sans-serif; color: var(--muted);
-  border-radius: 5px; padding: 5px 7px; background: var(--soft); white-space: nowrap;
+  font: 550 12px/1.25 "Segoe UI",sans-serif; color: var(--type);
+  background: var(--soft); padding: 5px 8px; gap: 7px;
 }
-#studioVersion:hover, #studioVersion.has-update { background: var(--wash); color: var(--accent-text); }
-#releasePanel { width: min(420px,94vw); padding: var(--space-6); }
-#releasePanel header, #releasePanel footer, .release-versions {
-  display: flex; gap: var(--space-3); align-items: center; justify-content: space-between;
+#studioVersion::after {
+  content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.4px 1.4px 0;
+  transform: translateY(-1px) rotate(45deg); margin-right: 1px;
 }
-#releasePanel h2 { font-size: 17px; }
-.release-versions { margin-top: var(--space-4); border-block: 1px solid var(--line); padding-block: var(--space-4); }
-.release-versions span { color: var(--muted); font-size: 12px; }
-.release-versions b { display: block; font-size: 17px; color: var(--ink); margin-top: var(--space-1); }
-#releaseStatus { margin: var(--space-4) 0; min-height: 3em; font-size: 13px; line-height: 1.6; color: var(--type); }
-#releaseStatus.is-error { color: var(--error); }
-#releasePanel footer { gap: var(--space-3); flex-wrap: wrap; }
-#releasePage { font-size: 13px; margin-right: auto; color: var(--accent-text); text-decoration: none; }
-#releasePage:hover { text-decoration: underline; }
-#releaseInstall { width: auto; padding-inline: var(--space-3); height: 36px; font-size: 13px; }
-#releasePanel[aria-busy="true"] #releaseStatus::before {
-  content: ""; display: inline-block; vertical-align: -1px; margin-right: 7px; width: 10px; height: 10px;
-  border: 1.5px solid var(--line); border-top-color: var(--brand-color); border-radius: 50%;
-  animation: release-wait .8s linear infinite;
+#studioVersion[aria-expanded="true"]::after { transform: translateY(1px) rotate(225deg); }
+#studioVersion:hover, #studioVersion.has-update, #studioVersion[aria-expanded="true"] {
+  color: var(--accent-text); background: var(--wash);
 }
-@keyframes release-wait { to {transform:rotate(1turn);} }
-@media (prefers-reduced-motion:reduce) {
-  #releasePanel[aria-busy="true"] #releaseStatus::before { animation:none; }
+#studioGitHub {
+  color: var(--type); height: 32px; padding: 0 8px; margin-right: var(--space-3);
+  font-size: 13px; font-weight: 550; flex: none;
 }
-@media (max-width:740px) {
+#studioGitHub .ic, #releasePage .ic { width: 14px; height: 14px; }
+#studioGitHub:hover, #releasePage:hover, #releaseCheck:enabled:hover { color: var(--accent-text); background: var(--wash); }
+#studioGitHub:focus-visible, #releasePage:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+#releasePanel {
+  position: fixed; inset: auto; top: var(--release-y); left: var(--release-x); z-index: 1200;
+  width: min(304px, calc(100vw - 24px)); max-height: calc(100dvh - var(--release-y) - 12px);
+  margin: 0; padding: 0; overflow: auto; color: var(--ink); background: var(--surface);
+  border: 1px solid var(--line); border-radius: 10px;
+  box-shadow: 0 4px 10px #11151d08, 0 12px 36px #11151d17;
+}
+[data-theme="dark"] #releasePanel { border-color: var(--border); box-shadow: 0 10px 36px #0006; }
+#releasePanel[open] { animation: release-open .13s ease-out; }
+.release-summary {
+  display: flex; align-items: flex-start; gap: var(--space-3);
+  padding: var(--space-4) var(--space-3) var(--space-4) var(--space-4);
+}
+.release-mark {
+  color: var(--accent-text); background: var(--wash); margin-top: 2px;
+  width: 36px; height: 36px; flex: none; display: grid; place-items: center; border-radius: 50%;
+}
+.release-mark .ic { width: 20px; height: 20px; stroke-width: 2; }
+#releasePanel[data-phase="current"] .release-mark {
+  color: var(--success); background: color-mix(in srgb, var(--success) 11%, var(--surface));
+}
+#releasePanel[data-phase="error"] .release-mark {
+  color: var(--error); background: color-mix(in srgb, var(--error) 9%, var(--surface));
+}
+#releasePanel[aria-busy="true"] .release-mark .ic { animation: release-spin 1.2s linear infinite; }
+.release-content { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+#releaseStatus { color: var(--ink); font-size: 14px; line-height: 20px; font-weight: 650; }
+#releaseDetail { font-size: 12px; line-height: 18px; margin-top: var(--space-1); color: var(--muted); font-variant-numeric: tabular-nums; }
+#releasePanel[data-phase="error"] #releaseDetail { color: var(--type); }
+#releaseClose { width: 26px; height: 26px; margin-top: -3px; color: var(--muted); }
+#releaseClose .ic { width: 16px; height: 16px; }
+#releaseInstall { width: calc(100% - 32px); height: 34px; margin: 0 16px 16px; font-size: 13px; }
+#releasePanel footer {
+  display: flex; align-items: center; justify-content: space-between; padding: 6px 8px;
+  border-top: 1px solid var(--line);
+}
+#releasePage, #releaseCheck { padding: 6px 8px; color: var(--type); font-size: 12px; font-weight: 500; }
+#releaseCheck .ic { width: 14px; height: 14px; }
+@keyframes release-open { from { opacity: 0; transform: translateY(-3px); } }
+@keyframes release-spin { to { transform: rotate(360deg); } }
+@media (max-width: 960px) {
+  #studioGitHub { margin-right: var(--space-3); padding: 0 4px; }
+  .mast .brand { margin-right: var(--space-3); }
+}
+@media (max-width: 740px) {
+  #studioVersion { font-size: 11px; padding: 5px 6px; }
   .mast .brand { margin-right: var(--space-2); }
-  #studioVersion { font-size: 11px; padding: 4px; }
-  #releasePanel { padding: var(--space-4); }
+}
+@media (max-width: 650px) {
+  .mast .find { flex-basis: calc(100% - 78px); }
+  #studioGitHub { order: 6; width: 70px; margin: 0 0 0 var(--space-2); padding: 0; }
+}
+@media (max-width: 470px) {
+  #studioVersion { font-size: 0; gap: 0; }
+  #studioVersion::before { content: attr(data-short); font-size: 11px; margin-right: 6px; }
+  .mast .utilities { gap: 0; }
+  .mast nav { gap: 8px; }
+}
+@media (max-width: 370px) {
+  .mast .brand > svg { display: none; }
+  .mast .utilities .icon { width: 25px; }
+  .mast nav button { font-size: 12px; }
+}
+@media (prefers-reduced-motion:reduce) {
+  #releasePanel[open], #releasePanel[aria-busy="true"] .release-mark .ic { animation: none; }
 }

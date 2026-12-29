@@ -1,5 +1,5 @@
 {
-  "version": "v0.1.1-beta.1",
+  "version": "v0.1.1-beta.2",
   "commit": "9b034218a5f8cae3eca4eaedafd74bc54e9b2c81",
   "base": {
     "app.py": "4f7012188791020041dda5340ed11499bbf5e6c087bbe262d699e5a39deed652",
@@ -35,7 +35,7 @@
       "base": "prompt.txt"
     },
     "PromptStudio/static/index.html": {
-      "sha256": "94c0e2a7b97d07bc18411e3754172c1f22e68c0b73e60eaa8ae48e6ab726cc84",
+      "sha256": "ba054afdbbd6f3f6cb3ec76a58cc33917e05f120c65ab019809685de68ba74f1",
       "lines": "static/index.html",
       "file": "changes/PromptStudio/static/index.html.part"
     },
@@ -52,7 +52,7 @@
       "file": "src/PromptStudio/static/loras.css"
     },
     "PromptStudio/static/studio-release.css": {
-      "sha256": "c67c1427e21f00cc94295c219739e2cb4e4177cd5f00cc2ce0f6e3ab430d0b77",
+      "sha256": "899d4a8e703746ca3decaf0b578660dc5afe28107208f5160db557a97c0534e2",
       "file": "src/PromptStudio/static/studio-release.css"
     },
     "PromptStudio/anima_studio/__init__.py": {
@@ -168,7 +168,7 @@
       "file": "src/PromptStudio/anima_studio/smart_random.py"
     },
     "PromptStudio/anima_studio/studio_release.py": {
-      "sha256": "82cf2a729bc646c54c439cb2f56a0500da35a4d635186b9d904553bfdec83f30",
+      "sha256": "1d987e5cc95bb8050db49229de29f2eefa6b4e403f66739c02da6a1ff6bf20da",
       "file": "src/PromptStudio/anima_studio/studio_release.py"
     },
     "PromptStudio/anima_studio/tags.py": {
@@ -275,7 +275,7 @@
       "file": "changes/PromptStudio/static/studio-core.js.part"
     },
     "PromptStudio/static/studio-release.js": {
-      "sha256": "b16fda9f95f5a1192f0625888b839034fb41114a976b0c6b74b6bdad65b2e262",
+      "sha256": "fd8c6073b60f46ec15a70f1e5c3008e4c9724b5779f95df2b4eb6a72795fd123",
       "file": "src/PromptStudio/static/studio-release.js"
     },
     "PromptStudio/static/studio-search.js": {
