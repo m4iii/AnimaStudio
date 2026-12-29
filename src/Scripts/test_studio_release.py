@@ -40,6 +40,7 @@ class StudioReleaseTests(unittest.TestCase):
         self.fetch = self.enterContext(patch.object(release, "_receive_direct", side_effect=receive))
         app = Flask(__name__)
         release.register(app)
+        self.app = app
         self.client = app.test_client()
         self.headers = {"Origin":"http://localhost", "X-Anima-Studio":"updates"}
         self.route = "/api/studio/release"
@@ -86,6 +87,76 @@ class StudioReleaseTests(unittest.TestCase):
         self.fetch.side_effect = release.DirectError("unavailable", "route")
         self.assertEqual(self.download().status_code, 503)
         self.fetch.assert_called_once()
+
+    def test_channels(self):
+        order = ["v0.1.1-alpha.1", "v0.1.1-beta.2", "v0.1.1-beta.11", "v0.1.1", "v0.2.0-alpha.1"]
+        self.assertEqual(order, sorted(order[::-1], key=release.version_number))
+        def metadata(tag):
+            return dict(tag_name=tag, html_url=release.SITE+"/tag/"+tag,
+                        prerelease="-" in tag, assets=[])
+        rows = [metadata(tag) for tag in order]
+        with patch.object(release,"VERSION","v0.1.0"):
+            with self.assertRaises(ValueError):
+                release.inspect_release(rows[2])
+        with patch.object(release,"VERSION","v0.1.1-beta.1"):
+            self.meta = rows
+            self.assertEqual(self.client.post(self.route,headers=self.headers,json={}).json["latest"],"v0.1.1")
+            self.meta = rows[:3]
+            self.assertEqual(self.client.post(self.route,headers=self.headers,json={}).json["latest"],"v0.1.1-beta.11")
+        with self.assertRaises(ValueError):
+            release.version_number("v0.1.1-beta.01")
+
+    def test_busy_and_unsupported_server(self):
+        from unittest.mock import Mock
+        def install():
+            return self.client.post(self.route+"/install", headers=self.headers,
+                                    json=dict(tag=self.tag,sha=self.sha))
+        self.assertEqual(install().status_code,409)
+        shutdown=Mock()
+        self.app.extensions["studio_restart"]=(7862,shutdown)
+        manager=self.app.extensions["studio_loras"]=Mock()
+        for status in ("pending","downloading","cancelling"):
+            manager.jobs.snapshot.return_value={"job":{"status":status}}
+            self.assertEqual(install().status_code,409)
+        self.fetch.assert_not_called()
+        shutdown.assert_not_called()
+
+    def test_generation_guard_and_loopback(self):
+        app=Flask("busy")
+        release.register(app,lambda:[{"id":"pending"}])
+        app.extensions["studio_restart"]=(7862,self.fail)
+        client=app.test_client()
+        self.assertEqual(client.post(self.route+"/install",headers=self.headers,json={}).status_code,409)
+        headers={**self.headers,"Origin":"http://example.invalid"}
+        self.assertEqual(client.post(self.route+"/install",base_url=headers["Origin"],headers=headers,json={}).status_code,403)
+        self.assertEqual(client.post(self.route+"/status",headers=self.headers,json={}).json["current"],release.VERSION)
+        self.fetch.assert_not_called()
+
+    def test_restore_and_protected_paths(self):
+        u=release.studio_update
+        root=Path(self.tmp.name).resolve()
+        job=root/"job"
+        name="PromptStudio/static/app.js"
+        dest=root/name
+        dest.parent.mkdir(parents=True)
+        for path in ["PromptStudio/config.json","PromptStudio/static/../config.json",
+                     "LoRA/sample.safetensors","Outputs/Gallery/sample.png","PromptStudio/.venv/python.exe"]:
+            with self.assertRaises(ValueError):
+                u.target(root,path)
+        for folder,body in [("before",b"old"),("after",b"new")]:
+            staged=job/folder/name
+            staged.parent.mkdir(parents=True)
+            staged.write_bytes(body)
+        plan={"files":{name:[u.digest(b"old"),u.digest(b"new")]}}
+        dest.write_bytes(b"personal")
+        with self.assertRaises(ValueError):
+            u.apply(root,job,plan)
+        self.assertEqual(dest.read_bytes(),b"personal")
+        dest.write_bytes(b"old")
+        u.apply(root,job,plan)
+        self.assertEqual(dest.read_bytes(),b"new")
+        u.apply(root,job,plan,undo=True)
+        self.assertEqual(dest.read_bytes(),b"old")
 
 
 if __name__ == "__main__":

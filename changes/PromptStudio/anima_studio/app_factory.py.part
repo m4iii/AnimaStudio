@@ -290,6 +290,6 @@ WORD_EXAMPLES = {
     from .lora_hub import register as register_lora_hub
     register_lora_hub(app,tags)
     from .studio_release import register as register_releases
-    register_releases(app)
+    register_releases(app, active_tasks)
     register_workspace(app, tags, active_tasks)
 @@ANIMA_BASE 369 372

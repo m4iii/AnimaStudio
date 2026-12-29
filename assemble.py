@@ -75,6 +75,20 @@ def prepare(output, tags):
     shutil.copyfile(studio / "config.json.example", studio / "config.json")
 
 
+def save_installation(base, output, recipe):
+    """Keep only the verified, immutable input text needed for later offline assembly."""
+    location = output / "Runtime/studio-update"
+    for rel, checksum in recipe["base"].items():
+        body = read(inside(base, rel))
+        if digest(body) != checksum:
+            raise ValueError("基础文件已变化 " + rel)
+        dest = inside((location / "base").resolve(), rel)
+        dest.parent.mkdir(exist_ok=True, parents=True)
+        dest.write_text(body, encoding="utf-8", newline="\n")
+    (location / "assembly.json").write_text(json.dumps(recipe, ensure_ascii=False, indent=2)+"\n",
+                                             encoding="utf-8", newline="\n")
+
+
 def main():
     parser = argparse.ArgumentParser(description="从指定版本的上游目录离线组装到新目录")
     parser.add_argument("--base", type=Path, required=True, help="解压后的上游源码目录")
@@ -92,6 +106,7 @@ def main():
         output.mkdir()
         materialize(base, output, recipe)
         prepare(output, tags)
+        save_installation(base, output, recipe)
         if dest.exists():
             raise FileExistsError(dest)
         output.rename(dest)

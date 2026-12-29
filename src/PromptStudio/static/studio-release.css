@@ -17,7 +17,16 @@
 #releasePanel footer { gap: var(--space-3); flex-wrap: wrap; }
 #releasePage { font-size: 13px; margin-right: auto; color: var(--accent-text); text-decoration: none; }
 #releasePage:hover { text-decoration: underline; }
-#releaseDownload { width: auto; padding-inline: var(--space-3); height: 36px; font-size: 13px; }
+#releaseInstall { width: auto; padding-inline: var(--space-3); height: 36px; font-size: 13px; }
+#releasePanel[aria-busy="true"] #releaseStatus::before {
+  content: ""; display: inline-block; vertical-align: -1px; margin-right: 7px; width: 10px; height: 10px;
+  border: 1.5px solid var(--line); border-top-color: var(--brand-color); border-radius: 50%;
+  animation: release-wait .8s linear infinite;
+}
+@keyframes release-wait { to {transform:rotate(1turn);} }
+@media (prefers-reduced-motion:reduce) {
+  #releasePanel[aria-busy="true"] #releaseStatus::before { animation:none; }
+}
 @media (max-width:740px) {
   .mast .brand { margin-right: var(--space-2); }
   #studioVersion { font-size: 11px; padding: 4px; }

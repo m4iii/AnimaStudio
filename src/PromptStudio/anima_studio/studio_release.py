@@ -1,4 +1,4 @@
-"""Explicit, local-only release checks. Nothing here executes or installs a package."""
+"""Local GitHub release checks and explicit one-click, transactional updates."""
 from hashlib import sha256
 from io import BytesIO
 import json
@@ -8,16 +8,18 @@ import tempfile
 from threading import Lock
 import zipfile
 
-from flask import Blueprint, jsonify, request, send_file
+from flask import Blueprint, g, jsonify, request, send_file
 
 from .civitai_direct import DirectError, _receive_direct
 from .local_controls import ROOT
+from . import studio_update
 
-VERSION = "v0.1.0"
+VERSION = "v0.1.1-beta.1"
 REPO = "m4iii/AnimaStudio"
 SITE = f"https://github.com/{REPO}/releases"
-LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
-TAG = re.compile(r"v(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})",re.ASCII)
+RELEASES = f"https://api.github.com/repos/{REPO}/releases"
+LATEST = RELEASES + ("?per_page=30" if "-" in VERSION else "/latest")
+TAG = re.compile(r"v(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})(?:-(alpha|beta)\.(0|[1-9]\d{0,4}))?",re.ASCII)
 LIMIT = 32 * 1024**2
 
 
@@ -25,14 +27,16 @@ def version_number(value):
     match=TAG.fullmatch(value) if isinstance(value,str) else None
     if not match:
         raise ValueError("GitHub 版本号格式无效。")
-    return tuple(map(int,match.groups()))
+    return (*map(int,match.groups()[:3]), {"alpha":0,"beta":1,None:2}[match[4]], int(match[5] or 0))
 
 
 def inspect_release(data):
-    if not isinstance(data,dict) or data.get("draft") or data.get("prerelease"):
-        raise ValueError("尚无可用的正式发布版。")
+    if not isinstance(data,dict) or data.get("draft"):
+        raise ValueError("尚无可用的发布版。")
     tag=data.get("tag_name")
     latest=version_number(tag)
+    if bool(data.get("prerelease")) != (latest[3]<2) or latest[3]<version_number(VERSION)[3]:
+        raise ValueError("该版本不属于当前更新渠道。")
     if data.get("html_url")!=f"{SITE}/tag/{tag}":
         raise ValueError("发布来源与当前仓库不一致。")
     filename=f"AnimaPromptStudio-{tag}.zip"
@@ -52,7 +56,18 @@ def inspect_release(data):
 
 def get_latest(folder):
     raw=_receive_direct(LATEST,folder,maximum=2*1024**2,timeout=24)
-    return inspect_release(json.loads(raw.read_bytes()))
+    data=json.loads(raw.read_bytes())
+    if not isinstance(data,list):
+        return inspect_release(data)
+    options=[]
+    for item in data:
+        try:
+            options.append(inspect_release(item))
+        except ValueError:
+            continue
+    if not options:
+        raise ValueError("尚无适用于当前更新渠道的版本。")
+    return max(options, key=lambda item:version_number(item["latest"]))
 
 
 def package(info,folder):
@@ -67,13 +82,42 @@ def package(info,folder):
     return BytesIO(path.read_bytes())
 
 
-def register(app):
+def register(app, active_tasks=lambda: ()):
     bp=Blueprint("studio_updates",__name__,url_prefix="/api/studio")
     lock=Lock()
+    gate=Lock()
+    writes=0
+    restarting=False
+
+    def occupied():
+        manager=app.extensions.get("studio_loras")
+        return (writes or active_tasks() or (manager is not None and any(
+            job["status"] in {"pending","downloading","cancelling"}
+            for job in manager.jobs.snapshot().values())))
+
+    @app.before_request
+    def protect_writes():
+        nonlocal writes
+        if (request.method not in {"POST","PUT","PATCH","DELETE"} or request.blueprint==bp.name
+                or request.path in {"/api/preview-batch","/api/catalog-cards"}):
+            return
+        with gate:
+            if restarting:
+                return jsonify(error="Studio 正在重启，请稍后再试。"),503
+            writes+=1
+            g.studio_writing=True
+
+    @app.teardown_request
+    def release_write(_):
+        nonlocal writes
+        if g.pop("studio_writing",False):
+            with gate:
+                writes-=1
 
     @bp.before_request
     def local():
         if (request.remote_addr not in {"127.0.0.1","::1"} or
+                not re.fullmatch(r"(?:127\.0\.0\.1|localhost|\[::1\])(?::\d{1,5})?",request.host) or
                 request.headers.get("Origin")!=request.host_url.rstrip("/") or
                 request.headers.get("Sec-Fetch-Site","same-origin")!="same-origin" or
                 request.headers.get("X-Anima-Studio")!="updates"):
@@ -84,30 +128,72 @@ def register(app):
         response.headers["Cache-Control"]="no-store"
         return response
 
+    @bp.post("/release/status")
+    def deployment():
+        return jsonify(current=VERSION, instance=app.extensions.get("studio_instance",""),
+                       result=studio_update.status(Path(ROOT)))
+
     @bp.post("/release")
     @bp.post("/release/download")
+    @bp.post("/release/install")
     def release():
+        nonlocal restarting
         if not lock.acquire(blocking=False):
             return jsonify(error="已有版本检查或下载正在进行。"),409
         try:
+            install=request.path.endswith("/install")
+            server=app.extensions.get("studio_restart")
+            with gate:
+                if restarting or install and occupied():
+                    return jsonify(error="有生成、下载或保存任务正在进行，请在空闲后更新。"),409
+            if install and not server:
+                return jsonify(error="请从本机启动器启动 Studio 后再自动更新。"),409
             root=Path(ROOT)/"Runtime"
             root.mkdir(exist_ok=True)
             with tempfile.TemporaryDirectory(dir=root) as folder:
                 info=get_latest(folder)
-                if not request.path.endswith("/download"):
+                if not install and not request.path.endswith("/download"):
                     return jsonify(info)
                 selection=request.get_json()
                 if (not isinstance(selection,dict) or selection.get("tag")!=info["latest"] or selection.get("sha")!=info["sha"] or
                         version_number(info["latest"])<version_number(VERSION)):
                     return jsonify(error="发布信息已变化，请重新检查版本。"),409
+                if install and not info["update"]:
+                    return jsonify(error="已是最新版，无需重复安装。"),409
                 data=package(info,folder)
+                if install:
+                    job=studio_update.prepare(Path(ROOT), VERSION, info, data)
+                    with gate:
+                        if occupied():
+                            return jsonify(error="已有新任务开始，已取消安装，请稍后再试。"),409
+                        restarting=True
+                    port, shutdown=server
+                    try:
+                        studio_update.start_worker(Path(ROOT),job,port)
+                    except Exception:
+                        with gate:
+                            restarting=False
+                        raise
+                    response=jsonify(run=job.name.rsplit("-",1)[1],latest=info["latest"])
+                    response.status_code=202
+                    @response.call_on_close
+                    def restart():
+                        nonlocal restarting
+                        try:
+                            (job/"continue").touch()
+                            shutdown()
+                        except OSError:
+                            with gate:
+                                restarting=False
+                    return response
                 return send_file(data,mimetype="application/zip",as_attachment=True,download_name=info["file"])
         except DirectError as exc:
             msg={"missing":"GitHub 上暂时没有可用的发布版。","rate":"GitHub 暂时限流，请稍后再试。",
                  "route":"无法核验 DIRECT，已暂停。","forbidden":"GitHub 暂时拒绝访问，请稍后再试。"}
             return jsonify(error=msg.get(exc.reason,"GitHub 直连失败，请稍后重试或查看发布页。")),503
-        except (OSError,json.JSONDecodeError,UnicodeError):
-            return jsonify(error="无法读取版本信息或发布包。"),502
+        except (OSError,json.JSONDecodeError,UnicodeError,KeyError,TypeError,AttributeError,
+                SyntaxError,zipfile.BadZipFile):
+            return jsonify(error="升级包、安装环境或备份校验失败，未替换当前版本。"),502
         except ValueError as exc:
             return jsonify(error=str(exc)),422
         finally:

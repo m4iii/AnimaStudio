@@ -1,0 +1,6 @@
+@@ANIMA_BASE 0 2
+from anima_studio.local_controls import ROOT
+from anima_studio.studio_update import serve
+@@ANIMA_BASE 2 14
+    serve(app, host, port, ROOT)
+@@ANIMA_BASE 15 19

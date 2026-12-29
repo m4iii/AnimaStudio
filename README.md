@@ -2,7 +2,7 @@
 
 为本机 ComfyUI 准备的 Anima Prompt Studio 增强版。浏览素材、组合提示词、提交生成任务、检查结果和管理 LoRA 都在同一页面完成。
 
-[获取最新发布包](https://github.com/m4iii/AnimaStudio/releases/latest) · [版本记录](CHANGELOG.md) · [来源及许可范围](NOTICE.md)
+[正式版](https://github.com/m4iii/AnimaStudio/releases/latest) · [所有版本及测试版](https://github.com/m4iii/AnimaStudio/releases) · [版本记录](CHANGELOG.md) · [来源及许可范围](NOTICE.md)
 
 **使用前请先准备上游源码。** 本仓库提供 MIT 许可的新增代码和离线组装工具。组装时从本机读取指定版本的上游文件。模型、样图、扩展词库、个人配置和下载记录由使用者自行保管。
 
@@ -44,9 +44,13 @@ py -3.12 -m venv .venv
 
 ## 获取更新
 
-点击 Studio 顶栏的版本号，查看 GitHub 最新正式版。下载按钮会请求核验版本、文件大小及 SHA-256，通过后交给浏览器保存。也可以在 [Releases](https://github.com/m4iii/AnimaStudio/releases) 选择 `AnimaPromptStudio-v0.x.y.zip`。
+从 v0.1.1-beta.1 起，点击顶栏版本号即可检查 GitHub 更新。出现新版时点击 **更新并重启**。Studio 通过本机直连工具下载发布包，检查版本、大小、SHA-256 与组装结果，然后备份变更文件、安装、重启并自动刷新页面。安装会运行新版本代码，请先确认发布来源。
 
-先解压并按照新版本说明另行组装。停止旧 Studio，备份自己的配置、数据和作品，再按需接入模型目录、LoRA、预览缓存与图库。确认新版本正常后再决定是否保留旧安装。更新入口不会自动覆盖或执行下载内容。
+正式版只检查 GitHub 的最新正式发布。Beta 安装会从最近 30 次发布中查找 Beta 或正式版，Alpha 安装还可收到 Alpha 版。相同版本号优先选择正式版。安装正式版后自动切回正式渠道。
+
+只更新 Studio 的 Python 和界面程序。保持 ComfyUI 运行，保留配置、模型、工作流、词库及作品。正在生成或下载 LoRA 时会暂缓安装。拟替换的文件有本地修改时会停止。请保留 `Runtime/studio-update` 下的安装记录和基础文本。新版本启动检查失败时自动恢复旧版。备份和安装日志位于 `Backups/Studio-版本号-任务编号`。
+
+首次从 v0.1.0 迁移、基础源码或依赖变更、未配备直连工具时，请从 [Releases](https://github.com/m4iii/AnimaStudio/releases) 获取 `AnimaPromptStudio-v0.x.y.zip`，解压后按上文在新目录组装。备份并按需迁入个人数据，确认新版正常后再决定是否保留旧目录。
 
 ## 开发与发布
 
@@ -55,6 +59,6 @@ py -3.12 -m venv .venv
 1. 修改源码或片段。发版时同步更新 `assembly.json` 中的 version、`studio_release.py` 中的 VERSION、`index.html.part` 中的 studioVersion 和 `CHANGELOG.md`。
 2. 从仓库根目录运行 `py -3.12 release.py --base ..\Upstream --refresh`，检查摘要变动并使用新目录进行组装测试。仅复核或复现时去掉 `--refresh`，使用 `--out` 指定空的包目录。
 3. 在新组装目录的虚拟环境中执行 `python Scripts/test_studio_release.py` 和 `python Scripts/test_lora_hub.py`。后者使用模拟模型文件，需先配置节点目录。
-4. 在 GitHub 为通过验证的提交创建对应的 v0.x.y 标签和正式 Release，附上脚本生成的 ZIP，保留文件名。主分支的新提交不会被当作已发行版本。
+4. 为通过验证的提交创建对应的 GitHub Release，附上生成的 ZIP，保留文件名。测试标签使用 `v0.x.y-alpha.N` 或 `v0.x.y-beta.N`，发布时勾选 Pre-release。正式标签使用 `v0.x.y`。主分支的新提交不会被当作已发行版本。
 
 [MIT 许可](LICENSE) 适用于本项目的新增部分。请同时阅读 [NOTICE.md](NOTICE.md)。

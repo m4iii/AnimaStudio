@@ -10,7 +10,7 @@ from assemble import HERE, inside, read, digest, materialize
 
 ROOT_FILES = ("README.md", "CHANGELOG.md", "LICENSE", "NOTICE.md", ".gitignore", ".gitattributes",
               "assemble.py", "assembly.json", "release.py")
-VERSION = re.compile(r"v0\.(?:0|[1-9][0-9]{0,4})\.(?:0|[1-9][0-9]{0,4})")
+VERSION = re.compile(r"v0\.(?:0|[1-9][0-9]{0,4})\.(?:0|[1-9][0-9]{0,4})(?:-(?:alpha|beta)\.(?:0|[1-9][0-9]{0,4}))?")
 JSON_FILES = {"Workflows/base.json", "Workflows/custom.json", "Workflows/turbo.json",
               "PromptStudio/anima_studio/tools_zh.json", "PromptStudio/static/wardrobe.json",
               "PromptStudio/static/catalog-paths.json"}
@@ -26,6 +26,7 @@ def inputs(recipe):
             raise ValueError("未识别的源文件路径 " + path)
         if not (dest in JSON_FILES or dest in {"PromptStudio/config.json.example",
                                                "PromptStudio/requirements.txt", "extra_model_paths.yaml"} or
+                dest == "PromptStudio/app.py" or
                 re.fullmatch(r"(Scripts|PromptStudio/(anima_studio|static))/[\w.-]+\.(py|css|js|html|svg)", dest)):
             raise ValueError("请先审核新增文件 " + dest)
         paths.add(path)
