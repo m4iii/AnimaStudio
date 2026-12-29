@@ -1,24 +1,49 @@
 # AnimaStudio
 
-**在浏览器里选素材、拼提示词，用本机 ComfyUI 生成图片。** 适合已经装好 ComfyUI、想用 Anima 反复试画风、构图和 LoRA 组合的创作者。Studio 负责编辑与管理，ComfyUI 负责运行工作流。
+**在浏览器里挑素材、组合提示词，用本机 ComfyUI 生成图片，再回到图库复用参数、比较效果。**
 
-[下载 v0.1.1 正式版](https://github.com/m4iii/AnimaStudio/releases/download/v0.1.1/AnimaPromptStudio-v0.1.1.zip) · [首次安装](#首次安装) · [从旧版升级](#从旧版升级) · [相关项目](#相关项目) · [版本记录](CHANGELOG.md)
+AnimaStudio 基于 [amarara69 的 Anima Prompt Studio](https://github.com/amarara69/AnimaPromptStudio) 开发，扩展了中英素材检索、随机搭配、生成图库和 LoRA 管理。生图时，[ComfyUI](https://github.com/Comfy-Org/ComfyUI) 在本机运行 [CircleStone Labs 的 Anima](https://huggingface.co/circlestone-labs/Anima) 工作流。多 LoRA 加载和管理器接入了 [nregret 的 Comfyui-Anima-Tools](https://github.com/nregret/Comfyui-Anima-Tools)。
 
-![浅色主题。左侧筛选场景，中间浏览素材，右侧查看中英标签、最终提示词并提交到 ComfyUI](docs/images/studio.png)
+[下载 v0.1.1 正式版](https://github.com/m4iii/AnimaStudio/releases/download/v0.1.1/AnimaPromptStudio-v0.1.1.zip) · [首次安装](#首次安装) · [从旧版升级](#从旧版升级) · [相关项目](#相关项目) · [资料来源与致谢](#资料来源与致谢) · [版本记录](CHANGELOG.md)
 
-## 从想法到第一张图
+## 素材库与创作面板
+
+[![素材库与创作面板。左侧筛选场景，中间浏览素材，右侧查看中英标签、编辑最终提示词并提交到 ComfyUI](docs/images/studio.png)](docs/images/studio.png)
 
 1. **挑素材。** 在「场景」搜索海岸，点击卡片加入整组提示词。悬停后可以只选海洋、帆船或白云。右侧橙色标签再点即可移除。
 2. **确定想保留的内容。** 手动模式可编辑最终提示词和负向提示词。切到随机模式，勾选固定标签，再指定画师、服装、场景和动作的搭配范围。
 3. **生成并比较。** 确认顶栏显示 ComfyUI 在线，先用「标准质量」生成一张。打开「生成图库」放大查看，复用提示词或 Seed，每次只改一个因素，方便比较效果。
 
-### 管理 LoRA
+## LoRA 管理器
 
 在「已安装」查看本地兼容文件。点封面放大，点「加载」把它加入创作面板，再按需开关和调整权重。卡片右下角依次提供复制触发词、查看本地位置和查看下载地址，有对应信息才会显示。
 
-![深色模式的 LoRA 管理器。每张卡片显示样图、名称、作者、版本、文件大小与加载操作](docs/images/loras.png)
+[![深色模式的 LoRA 管理器。每张卡片显示样图、名称、作者、版本、文件大小与加载操作](docs/images/loras.png)](docs/images/loras.png)
 
-两张截图均为独立演示环境。风景由本地 Anima 生成，卡片名称、LoRA 及统计数据用于示意。安装包只附文档截图，未附这些模型、预览库或任何个人作品。
+点击截图可以查看原图。两张图均来自独立演示环境，风景由本地 Anima 生成，卡片名称、LoRA 和统计数据用于演示。安装包不含示例模型或预览库。
+
+## 相关项目
+
+| 用途 | 项目与依赖 | 在 Studio 中的作用 |
+| --- | --- | --- |
+| 安装工作台 | [AnimaPromptStudio 指定提交](https://github.com/amarara69/AnimaPromptStudio/tree/9b034218a5f8cae3eca4eaedafd74bc54e9b2c81) | 提供上游应用和基础词表。安装工具在本机校验源码，再合入本项目的改动 |
+| 启动网页 | Python 3.12 和 [Python 依赖清单](src/PromptStudio/requirements.txt) | Flask 提供本地网页和接口，Requests 与 websocket-client 用于通信 |
+| 标准生图 | [ComfyUI](https://github.com/Comfy-Org/ComfyUI) · [安装文档](https://docs.comfy.org/) · [Anima 模型文件](https://huggingface.co/circlestone-labs/Anima/tree/main/split_files) | Studio 向本机 ComfyUI 提交工作流，ComfyUI 加载模型并返回结果 |
+| 多 LoRA 和 Turbo | [Comfyui-Anima-Tools 3.4.2](https://github.com/nregret/Comfyui-Anima-Tools/tree/0aeab65241893d9783946892c8b215f09f96ab27) · [官方 LoRA](https://huggingface.co/circlestone-labs/Anima-Official-LoRAs) | 自定义和 Turbo 工作流使用 `AnimaMultiLoraLoader` 节点。管理器复用 Anima Tools 的模型索引和下载任务模块 |
+| 在线更新与下载 | DirectFetch 和 [FlowWatch](https://github.com/m4iii/FlowWatch) | 分别负责直连下载和线路核验，需另行准备 |
+| 查找 LoRA | [Civitai](https://civitai.com/) | 提供模型信息、样图和下载。部分资源需要账号授权 |
+
+## 资料来源与致谢
+
+以下项目为素材检索、分类和预览提供参考。首次安装无需逐项下载。第三方扩展词库、图片和统计索引由使用者按需在本机准备，详见 [来源及许可范围](NOTICE.md)。
+
+| 功能 | 来源与用途 |
+| --- | --- |
+| 角色与画师 | [AnimaDex](https://github.com/zetaneko/AnimaDex) 是 Anima Tools 角色库和筛选设计的参考。[Anima Style Explorer](https://anima.mooshieblob.com/) 提供画师名单与画风样图，Studio 通过 [AnimaTags-DB](https://github.com/nregret/AnimaTags-DB) 的资源路径查找预览 |
+| 中英词条 | [danbooru-tags-data-zh](https://github.com/amenorira/danbooru-tags-data-zh) 用于本地中文对照。[danbooru-tag-list](https://github.com/BetaDoggo/danbooru-tag-list/releases/tag/Model-Tags) 的 `anima-1.0.csv` 用于核对补充服饰词条 |
+| 画师常见标签 | [sd-webui-artist-mixer 的离线索引](https://github.com/MnemosyneRin/sd-webui-artist-mixer/releases/tag/v1.0.0) 提供 Danbooru 作品标签统计，用于筛选画师常见的题材和画法 |
+| 服装与作品画风 | [Dressing-doll](https://github.com/nregret/Dressing-doll) 提供服装标签与配图参考。[Bangumi](https://bgm.tv/) 的作品条目用于匹配游戏和动漫封面，封面只用于浏览 |
+| 扩展词库 | 「千藤的衣柜」（叫我千藤就好了）、「渡鸦的构图鉴」（渡鸦）和「凉夏之夜的构图风格」（凉夏之夜）。[Anima Tools 的词库说明](https://github.com/nregret/Comfyui-Anima-Tools/blob/0aeab65241893d9783946892c8b215f09f96ab27/README.md#L83-L96) 记录了各词库的作者和 [QuickTagCloud](https://novelai.quicktagcloud.com/) 来源 |
 
 ## 首次安装
 
@@ -47,7 +72,7 @@ python -m pip download --only-binary=:all: --dest .\wheels --requirement .\src\P
 | --- | --- |
 | 本机 ComfyUI 服务、常规目录、便携版目录 | 用 `--comfy` 指向含 `main.py` 的目录，用 `--comfy-port` 指定 API 端口 |
 | 上游源码和六份基础词表 | 用 `--base` 指定上游目录，或加 `--tags` 指定兼容的本地词表 |
-| Anima Tools、多 LoRA 节点 | 安装并启用下方列出的节点后重启 ComfyUI。仅对信任的其他版本使用 `--tools` 指定目录，因为 Studio 会导入其管理器模块 |
+| Anima Tools、多 LoRA 节点 | 需要多 LoRA 时，安装并启用[对应版本的节点](#相关项目)后重启 ComfyUI。仅对信任的其他版本使用 `--tools` 指定目录，因为 Studio 会导入其管理器模块 |
 | 模型与子目录 | 用 `--models` 指向模型根目录。API 返回的模型相对路径会写入新建的工作流 |
 | 离线依赖包、DirectFetch、FlowWatch | 缺少轮子可在组装后补装。直连工具由使用者另行准备，详见下文 |
 
@@ -107,16 +132,6 @@ python -m pip download --only-binary=:all: --dest .\wheels --requirement .\src\P
 ### 更新保护
 
 点击安装后会校验来源、版本、ZIP 大小和 SHA-256，再备份并替换程序。生成或下载任务占用期间会暂缓。启动检查失败时会尝试恢复旧版。保留 `Runtime/studio-update` 中的安装记录及组装所需文本。安装日志位于 `Backups/Studio-版本号-任务编号/install.log`。如发布说明要求更换上游基础或 Python 依赖，请依该版本说明另行部署。
-
-## 相关项目
-
-| 项目 | 与 AnimaStudio 的关系 |
-| --- | --- |
-| [amarara69 / AnimaPromptStudio](https://github.com/amarara69/AnimaPromptStudio) | 上游提示词工作台和基础词表，安装时读取固定提交 |
-| [ComfyUI](https://github.com/Comfy-Org/ComfyUI) · [官方文档](https://docs.comfy.org/) | 在本机加载模型、运行工作流并返回生成结果 |
-| [nregret / Comfyui-Anima-Tools](https://github.com/nregret/Comfyui-Anima-Tools/tree/0aeab65241893d9783946892c8b215f09f96ab27) | 已验证的节点版本，提供多 LoRA 加载和管理器模块 |
-| [Anima](https://huggingface.co/circlestone-labs/Anima) · [官方 LoRA](https://huggingface.co/circlestone-labs/Anima-Official-LoRAs) | 基础模型、编码器、VAE 与可选加速权重 |
-| [Civitai](https://civitai.com/) | 可选的风格 LoRA 检索、样图和授权下载来源 |
 
 ## 开发与许可
 
