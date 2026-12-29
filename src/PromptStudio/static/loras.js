@@ -33,7 +33,8 @@ window.animaLoras = (() => {
   let localDetails=new Map();
   const seenPhotos = new Set();
   const revealedPhotos = new Set();
-  const photoPolicy = "先读本地缓存，直连失败后仅样图会使用 Clash。";
+  const photoPolicy = "点击查看样图，已缓存的图片从本机读取。";
+  let resourceId=0;
   let view="find", catalog=[], jobs=[], found=[], current=null;
   let query=null, cursor="", count=12, generation=0, artistSequence=0, timer, polling=false;
   let source="本地索引", message="";
@@ -121,6 +122,8 @@ window.animaLoras = (() => {
     const enabled=file && localControls.isEnabled(file);
     b.disabled=!!job || busy.has(key) || !!enabled;
     b.classList.toggle("is-ready",!!enabled);
+    const icon=b.querySelector(".lora-state use");
+    if (icon) icon.setAttribute("href",enabled ? "#i-check" : file ? "#i-plus" : "#i-save-image");
     const label=b.querySelector(".job-label") || b;
     label.textContent=job ? (job.status==="cancelling" ? "取消中…" :
       job.received && job.total ? "下载 "+Math.floor(job.received/job.total*100)+"%" : "等待直连…") :
@@ -322,7 +325,10 @@ window.animaLoras = (() => {
         frame.title=photoPolicy;
         frame.replaceChildren(el("span","","样图暂不可用"),button("重试",()=>load(true)));
       };
-      frame.replaceChildren(wait,img);
+      const zoom=previewTrigger(img,detail ? artistList : results,{wordExample:true});
+      zoom.title="放大查看样图";
+      zoom.append(img);
+      frame.replaceChildren(wait,zoom);
       img.src=item.preview+(retry ? (item.preview.includes("?") ? "&" : "?")+"retry=1" : "");
     }
     if (sensitive && !revealedPhotos.has(item.preview)) {
@@ -361,8 +367,21 @@ window.animaLoras = (() => {
       original.rel="noopener noreferrer";
       text.append(original);
     }
-    const by=[item.creator,item.size ? size(item.size) : "本地文件",item.downloads ? item.downloads.toLocaleString()+" 下载" : ""];
-    text.append(el("p","lora-meta",by.filter(Boolean).join(" · ")));
+    const by=el("p","lora-meta");
+    by.append(el("span","lora-creator",item.creator || "本地文件"));
+    if (files.length===1 && item.version) by.append(el("span","lora-version",item.version));
+    by.title=[item.creator,item.version].filter(Boolean).join(" · ");
+    text.append(by);
+    const stats=el("p","lora-stats");
+    if (item.size) stats.append(el("span","",size(item.size)));
+    if (item.downloads) {
+      const downloads=el("span","",item.downloads.toLocaleString());
+      downloads.insertAdjacentHTML("afterbegin",studioIcon("save-image"));
+      downloads.title=downloads.textContent+" 次下载";
+      downloads.setAttribute("aria-label",downloads.title);
+      stats.append(downloads);
+    }
+    if (stats.childElementCount) text.append(stats);
     if (files.length>1) {
       const label=el("label","box-select");
       const select=el("select");
@@ -382,25 +401,61 @@ window.animaLoras = (() => {
       label.append(select);
       label.insertAdjacentHTML("beforeend",studioIcon("down"));
       text.append(label);
-    } else if (item.version) text.append(el("p","lora-version",item.version));
+    }
     if (meta?.note) text.append(el("p","lora-work-note",meta.note));
     if (detail && item.reason) text.append(el("p","lora-match",item.reason));
     else if (item.names?.length) text.append(el("p","lora-match",item.names.map(n=>"@"+n).join("、")));
     const actions=el("div","lora-actions");
     const start=button("",()=>run(item),"lora-run");
+    const state=el("span","lora-state");
+    state.innerHTML=studioIcon("plus");
+    start.append(state,el("span","job-label"));
     start.dataset.key=item.key;
     status(start);
     actions.append(start);
-    if (words.length) actions.append(copy("复制触发词",words.join(", ")));
+    if (words.length) {
+      const trigger=button("",null,"lora-tool lora-copy");
+      trigger.setAttribute("aria-label","复制触发词");
+      trigger.title="复制触发词 · "+words.join(", ");
+      trigger.innerHTML=studioIcon("copy");
+      trigger.onclick=async ()=>{
+        try {
+          await writeClipboard(words.join(", "));
+          tell("触发词已复制");
+          trigger.innerHTML=studioIcon("check");
+          setTimeout(()=>trigger.innerHTML=studioIcon("copy"),1500);
+        } catch { tell("复制失败，请从下载地址面板中选择触发词。"); }
+      };
+      actions.append(trigger);
+    }
     text.append(actions);
     box.append(thumbnail(item,detail),text);
     const filename=installed.get(item.key), local=localDetails.get(filename);
-    const resources=el("div","lora-resources");
+    const panels=[];
+    function resource(label,icon,cls="") {
+      const panel=el("section","lora-links "+cls);
+      panel.hidden=true;
+      panel.id="loraResource"+(++resourceId);
+      const toggle=button("",()=>show(panel.hidden ? panel : null),"lora-tool");
+      toggle.title=label;
+      toggle.setAttribute("aria-label",label);
+      toggle.setAttribute("aria-expanded","false");
+      toggle.setAttribute("aria-controls",panel.id);
+      toggle.innerHTML=studioIcon(icon);
+      function show(active) {
+        for (const other of panels) {
+          other.panel.hidden=other.panel!==active;
+          other.toggle.setAttribute("aria-expanded",String(!other.panel.hidden));
+        }
+      }
+      panel.append(el("h4","",label));
+      panels.push({panel,toggle});
+      actions.append(toggle);
+      box.append(panel);
+      return panel;
+    }
     if (local?.path) {
-      const location=el("details","lora-links lora-location");
-      const label=el("summary","","本地位置");
-      label.title=local.path;
-      label.insertAdjacentHTML("beforeend",studioIcon("down"));
+      const location=resource("本地位置","folder","lora-location");
       const row=el("div","lora-actions");
       const reveal=button("在文件夹中显示",async ()=>{
         if (reveal.disabled) return;
@@ -410,14 +465,11 @@ window.animaLoras = (() => {
         finally { reveal.disabled=false; }
       });
       row.append(copy("复制路径",local.path),reveal);
-      location.append(label,el("code","",local.path),row);
-      resources.append(location);
+      location.append(el("code","",local.path),row);
     }
     if (item.download) {
-      const links=el("details","lora-links");
-      const summary=el("summary","","下载地址");
-      summary.insertAdjacentHTML("beforeend",studioIcon("down"));
-      links.append(summary,el("code","",item.download));
+      const links=resource("下载地址","link");
+      links.append(el("code","",item.download));
       const row=el("div","lora-actions");
       row.append(copy("复制地址",item.download));
       const page=el("a","","Civitai 原页 ↗");
@@ -427,9 +479,7 @@ window.animaLoras = (() => {
       row.append(page);
       links.append(row);
       if (words.length) links.append(el("p","","触发词  "+words.join(", ")));
-      resources.append(links);
     }
-    if (resources.childElementCount) box.append(resources);
     return box;
   }
 

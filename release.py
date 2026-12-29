@@ -9,7 +9,8 @@ from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 from assemble import HERE, inside, read, digest, materialize
 
 ROOT_FILES = ("README.md", "CHANGELOG.md", "LICENSE", "NOTICE.md", ".gitignore", ".gitattributes",
-              "assemble.py", "assembly.json", "release.py")
+              "assemble.py", "assembly.json", "release.py", "Install.cmd", "deploy.py",
+              "test_deploy.py", "migration-0.1.0.json", "docs/images/studio.png", "docs/images/loras.png")
 VERSION = re.compile(r"v0\.(?:0|[1-9][0-9]{0,4})\.(?:0|[1-9][0-9]{0,4})(?:-(?:alpha|beta)\.(?:0|[1-9][0-9]{0,4}))?")
 JSON_FILES = {"Workflows/base.json", "Workflows/custom.json", "Workflows/turbo.json",
               "PromptStudio/anima_studio/tools_zh.json", "PromptStudio/static/wardrobe.json",
@@ -71,7 +72,17 @@ def main():
             header = ZipInfo(f"AnimaStudio-{tag}/{path}")
             header.external_attr = 0o100644 << 16
             header.compress_type = ZIP_DEFLATED
-            archive.writestr(header, read(inside(HERE, path)).encode("utf-8"))
+            source = inside(HERE, path)
+            if path.endswith(".png"):
+                data = source.read_bytes()
+                if not data.startswith(b"\x89PNG\r\n\x1a\n") or len(data)>4*1024**2:
+                    raise ValueError("文档图片无效 " + path)
+            else:
+                text = read(source)
+                if path.endswith(".py"):
+                    compile(text,path,"exec")
+                data = (text.replace("\n","\r\n") if path.endswith(".cmd") else text).encode("utf-8")
+            archive.writestr(header, data)
     print(target, len(paths), "files")
     print("SHA-256", hashlib.sha256(target.read_bytes()).hexdigest())
 

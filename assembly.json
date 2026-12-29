@@ -1,5 +1,5 @@
 {
-  "version": "v0.1.1-beta.2",
+  "version": "v0.1.1",
   "commit": "9b034218a5f8cae3eca4eaedafd74bc54e9b2c81",
   "base": {
     "app.py": "4f7012188791020041dda5340ed11499bbf5e6c087bbe262d699e5a39deed652",
@@ -22,7 +22,7 @@
   },
   "files": {
     "PromptStudio/app.py": {
-      "sha256": "6425deaa7000f9f4266e77a8ebe49dd8543bf4d6b5c57dda33ab3e31b0a26027",
+      "sha256": "603b7a0b796b0c0f056eb17af14777a412e3964a57fdac5a581da3c78d11c237",
       "lines": "app.py",
       "file": "changes/PromptStudio/app.py.part"
     },
@@ -35,7 +35,7 @@
       "base": "prompt.txt"
     },
     "PromptStudio/static/index.html": {
-      "sha256": "ba054afdbbd6f3f6cb3ec76a58cc33917e05f120c65ab019809685de68ba74f1",
+      "sha256": "7fe30a71999a74ae03fa71a6b1d7d1c6603426b8a3a14c0caaee4f5a9e2f8f7e",
       "lines": "static/index.html",
       "file": "changes/PromptStudio/static/index.html.part"
     },
@@ -48,7 +48,7 @@
       "file": "src/PromptStudio/static/workbench.css"
     },
     "PromptStudio/static/loras.css": {
-      "sha256": "cf1f4622c0809fb759137a60d4d2b061a969cbfee45f98ab81a2d8189464c18a",
+      "sha256": "49b5411dfdd1c909bd60fffe01f23157989a3f76fcb0408344946b790f1ec455",
       "file": "src/PromptStudio/static/loras.css"
     },
     "PromptStudio/static/studio-release.css": {
@@ -168,7 +168,7 @@
       "file": "src/PromptStudio/anima_studio/smart_random.py"
     },
     "PromptStudio/anima_studio/studio_release.py": {
-      "sha256": "1d987e5cc95bb8050db49229de29f2eefa6b4e403f66739c02da6a1ff6bf20da",
+      "sha256": "0d18430273c188e678eaa2d2592a1f5d83c283aff8823a65d23e919c1b3743c7",
       "file": "src/PromptStudio/anima_studio/studio_release.py"
     },
     "PromptStudio/anima_studio/tags.py": {
@@ -247,7 +247,7 @@
       "file": "changes/PromptStudio/static/local.js.part"
     },
     "PromptStudio/static/loras.js": {
-      "sha256": "dc9b4639308d8fe1573600ce09c60588a9eee5bfbd569bb3f908a1380bdf527c",
+      "sha256": "8d48ee0e2a9be5bf1a1e0fabaeea620b5179147b38a0aed52036cd2ab4e05abe",
       "file": "src/PromptStudio/static/loras.js"
     },
     "PromptStudio/static/mixer.js": {

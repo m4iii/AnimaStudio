@@ -1,0 +1,12 @@
+{
+  "PromptStudio/app.py": "4f7012188791020041dda5340ed11499bbf5e6c087bbe262d699e5a39deed652",
+  "PromptStudio/anima_studio/studio_update.py": null,
+  "PromptStudio/static/index.html": "e7b596847b736bcf38131eacd8e99bef6dd90501f149ce5309da84a0de553300",
+  "PromptStudio/static/loras.css": "cf1f4622c0809fb759137a60d4d2b061a969cbfee45f98ab81a2d8189464c18a",
+  "PromptStudio/static/studio-release.css": "2ab4428f55e38099093137c75ad74839339141eb8a7af39805a108a33c3235ed",
+  "PromptStudio/anima_studio/app_factory.py": "1095fbff89072bedb23778d9c69bb1d2ba578b856fb3f1993685ae02043fc61e",
+  "PromptStudio/anima_studio/studio_release.py": "1094571c1f9ff8fb0bb63ca394e867975ba2f5ba535d5d3ce810109c1daf5277",
+  "PromptStudio/static/loras.js": "dc9b4639308d8fe1573600ce09c60588a9eee5bfbd569bb3f908a1380bdf527c",
+  "PromptStudio/static/studio-release.js": "43da6da74a857ef3cc45f7287469b2adbe9c6f25157cb261e090e3d58f64cb83",
+  "Scripts/test_studio_release.py": "d9922eaed5f7962425a20a68514d4f8228245f90cfbe7b506a11ae4282681380"
+}

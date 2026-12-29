@@ -1,64 +1,127 @@
 # AnimaStudio
 
-为本机 ComfyUI 准备的 Anima Prompt Studio 增强版。浏览素材、组合提示词、提交生成任务、检查结果和管理 LoRA 都在同一页面完成。
+**在浏览器里选素材、拼提示词，用本机 ComfyUI 生成图片。** 适合已经装好 ComfyUI、想用 Anima 反复试画风、构图和 LoRA 组合的创作者。Studio 负责编辑与管理，ComfyUI 负责运行工作流。
 
-[正式版](https://github.com/m4iii/AnimaStudio/releases/latest) · [所有版本及测试版](https://github.com/m4iii/AnimaStudio/releases) · [版本记录](CHANGELOG.md) · [来源及许可范围](NOTICE.md)
+[下载 v0.1.1 正式版](https://github.com/m4iii/AnimaStudio/releases/download/v0.1.1/AnimaPromptStudio-v0.1.1.zip) · [首次安装](#首次安装) · [从旧版升级](#从旧版升级) · [相关项目](#相关项目) · [版本记录](CHANGELOG.md)
 
-**使用前请先准备上游源码。** 本仓库提供 MIT 许可的新增代码和离线组装工具。组装时从本机读取指定版本的上游文件。模型、样图、扩展词库、个人配置和下载记录由使用者自行保管。
+![浅色主题。左侧筛选场景，中间浏览素材，右侧查看中英标签、最终提示词并提交到 ComfyUI](docs/images/studio.png)
 
-## 准备环境
+## 从想法到第一张图
 
-面向 Windows 10/11 和 Python 3.12。建议使用独立虚拟环境。先准备以下目录，示例命令从本仓库根目录运行。
+1. **挑素材。** 在「场景」搜索海岸，点击卡片加入整组提示词。悬停后可以只选海洋、帆船或白云。右侧橙色标签再点即可移除。
+2. **确定想保留的内容。** 手动模式可编辑最终提示词和负向提示词。切到随机模式，勾选固定标签，再指定画师、服装、场景和动作的搭配范围。
+3. **生成并比较。** 确认顶栏显示 ComfyUI 在线，先用「标准质量」生成一张。打开「生成图库」放大查看，复用提示词或 Seed，每次只改一个因素，方便比较效果。
 
-| 路径 | 内容 |
-| --- | --- |
-| `..\Upstream` | [上游 AnimaPromptStudio 固定版本](https://github.com/amarara69/AnimaPromptStudio/tree/9b034218a5f8cae3eca4eaedafd74bc54e9b2c81) 的干净源码，目录内含 app.py 和 data/anima_tools |
-| `..\ComfyUI` | 已经可以运行的 ComfyUI。默认接口为 `http://127.0.0.1:8188` |
-| `..\ComfyUI\custom_nodes\Comfyui-Anima-Tools` | [测试过的节点版本](https://github.com/nregret/Comfyui-Anima-Tools/tree/0aeab65241893d9783946892c8b215f09f96ab27)，提供 LoRA 索引和多 LoRA 节点 |
-| `..\MyStudio` | 即将创建的新目录。请勿指向正在使用的安装 |
+### 管理 LoRA
 
-只从可信来源安装 ComfyUI 节点。Studio 会在本机导入指定节点的管理器模块。
+在「已安装」查看本地兼容文件。点封面放大，点「加载」把它加入创作面板，再按需开关和调整权重。卡片右下角依次提供复制触发词、查看本地位置和查看下载地址，有对应信息才会显示。
 
-## 组装和启动
+![深色模式的 LoRA 管理器。每张卡片显示样图、名称、作者、版本、文件大小与加载操作](docs/images/loras.png)
 
-在 PowerShell 中运行。组装只读上游目录，逐项核对文件摘要，再写入一个新目录。已有目标目录会被拒绝。
+两张截图均为独立演示环境。风景由本地 Anima 生成，卡片名称、LoRA 及统计数据用于示意。安装包只附文档截图，未附这些模型、预览库或任何个人作品。
+
+## 首次安装
+
+适用于 **Windows 10/11、Python 3.12** 和能独立运行的 ComfyUI。建议先打开 ComfyUI，安装工具便能从本机 API 确认端口、节点和模型名称。工具只在本机查找文件，不修改 ComfyUI 环境，不下载模型。
+
+### 1. 准备文件
+
+- 解压 [正式版附件](https://github.com/m4iii/AnimaStudio/releases/latest) 中的 `AnimaPromptStudio-v0.1.1.zip`。下列 PowerShell 命令在解压后包含 `Install.cmd` 的目录执行。
+- 准备 [AnimaPromptStudio 指定提交](https://github.com/amarara69/AnimaPromptStudio/tree/9b034218a5f8cae3eca4eaedafd74bc54e9b2c81) 的干净源码。将包含 `app.py` 和 `data/anima_tools` 的目录放在本项目旁边，命名为 `Upstream`，或保留该提交 ZIP 解压后的原目录名。已有匹配的上游源码可直接复用。组装前会逐项核对摘要。
+- 将可信的 Python 依赖轮子放在本项目的 `wheels` 目录，也可用 `--wheels` 指定现有目录。环境与安装目标一致、已确认能直连 PyPI 时，可以预先准备这些包。
 
 ```powershell
-py -3.12 .\assemble.py --base ..\Upstream --out ..\MyStudio
-$env:ANIMA_TOOLS_DIR = (Resolve-Path ..\ComfyUI\custom_nodes\Comfyui-Anima-Tools).Path
-Set-Location ..\MyStudio
-py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r .\PromptStudio\requirements.txt
-.\.venv\Scripts\python.exe .\PromptStudio\app.py
+python -m pip download --only-binary=:all: --dest .\wheels --requirement .\src\PromptStudio\requirements.txt
 ```
 
-打开 [本机 Studio](http://127.0.0.1:7862)。以后启动时在同一终端设置节点目录并运行最后一条命令。更改服务端口、ComfyUI 地址或默认工作流前请先备份 `PromptStudio/config.json`。只在回环地址使用。
+### 2. 检测并安装
 
-## 模型与资料
+```powershell
+.\Install.cmd --check
+.\Install.cmd
+```
 
-- 标准工作流引用 `anima-base-v1.0.safetensors`、`qwen_3_06b_base.safetensors` 和 `qwen_image_vae.safetensors`。请先确认 ComfyUI 能找到对应的扩散模型、文本编码器和 VAE。Turbo 模式另外需要对应加速权重。
-- Studio 使用 `Models/diffusion_models/anima-base-v1.0.safetensors` 的文件头校验 LoRA 结构。可用本地文件链接复用已有模型。LoRA 放到 `LoRA` 或它的子目录。可在 ComfyUI 启动参数中加上 `--extra-model-paths-config` 及组装目录内 `extra_model_paths.yaml` 的绝对路径。请检查是否已有同名节点。
-- 默认读取上游自带的六份基础词表。可用 `--tags 本地词表目录` 指定同格式文件。外部扩展库默认关闭，已有授权本地库的用户可设置 `ANIMA_ENABLE_LOCAL_LIBRARIES=1`。缺少补充索引、翻译、封面或样图时，相应内容可能为空。
-- 远程下载需要本机的 DirectFetch 和 FlowWatch。可分别通过 `ANIMA_DIRECT_FETCH` 和 `ANIMA_FLOWWATCH` 指定可执行文件绝对路径。它们属于外部工具，未随包分发。未配置时可使用本地素材和 GitHub 发布页。公开配置默认关闭样图代理回退。
-- Civitai 授权下载可在 LoRA 管理器的「密钥管理」中设置和删除本机凭据。请勿将 API Key 写入源码、截图或故障报告。
+第一条只做检查。第二条也可双击运行，默认在同级新建 `MyStudio`，使用独立的 `.venv` 离线安装依赖。已存在的工作区不会被覆盖。发现多个运行实例时，用 `--comfy-port` 指定目标。
 
-## 获取更新
+| 自动检测项目 | 找不到时 |
+| --- | --- |
+| 本机 ComfyUI 服务、常规目录、便携版目录 | 用 `--comfy` 指向含 `main.py` 的目录，用 `--comfy-port` 指定 API 端口 |
+| 上游源码和六份基础词表 | 用 `--base` 指定上游目录，或加 `--tags` 指定兼容的本地词表 |
+| Anima Tools、多 LoRA 节点 | 安装并启用下方列出的节点后重启 ComfyUI。仅对信任的其他版本使用 `--tools` 指定目录，因为 Studio 会导入其管理器模块 |
+| 模型与子目录 | 用 `--models` 指向模型根目录。API 返回的模型相对路径会写入新建的工作流 |
+| 离线依赖包、DirectFetch、FlowWatch | 缺少轮子可在组装后补装。直连工具由使用者另行准备，详见下文 |
 
-从 v0.1.1-beta.1 起，点击顶栏版本号即可检查 GitHub 更新。出现新版时点击 **更新并重启**。Studio 通过本机直连工具下载发布包，检查版本、大小、SHA-256 与组装结果，然后备份变更文件、安装、重启并自动刷新页面。安装会运行新版本代码，请先确认发布来源。
+自定义安装示例，路径仅作示意。
 
-正式版只检查 GitHub 的最新正式发布。Beta 安装会从最近 30 次发布中查找 Beta 或正式版，Alpha 安装还可收到 Alpha 版。相同版本号优先选择正式版。安装正式版后自动切回正式渠道。
+```powershell
+.\Install.cmd --base ..\Upstream --comfy D:\AI\ComfyUI --comfy-port 8188 --out D:\AI\MyStudio --wheels D:\AI\wheels
+```
 
-只更新 Studio 的 Python 和界面程序。保持 ComfyUI 运行，保留配置、模型、工作流、词库及作品。正在生成或下载 LoRA 时会暂缓安装。拟替换的文件有本地修改时会停止。请保留 `Runtime/studio-update` 下的安装记录和基础文本。新版本启动检查失败时自动恢复旧版。备份和安装日志位于 `Backups/Studio-版本号-任务编号`。
+如果提示「程序已组装」但虚拟环境尚未就绪，准备好轮子后补装，无须重复组装。
 
-首次从 v0.1.0 迁移、基础源码或依赖变更、未配备直连工具时，请从 [Releases](https://github.com/m4iii/AnimaStudio/releases) 获取 `AnimaPromptStudio-v0.x.y.zip`，解压后按上文在新目录组装。备份并按需迁入个人数据，确认新版正常后再决定是否保留旧目录。
+```powershell
+.\Install.cmd --dependencies ..\MyStudio --wheels .\wheels
+```
 
-## 开发与发布
+### 3. 启动
 
-`src/` 存放新增文件，`changes/` 存放可读的改动片段。`@@ANIMA_BASE i j` 表示从 `assembly.json` 指定的上游文件取第 i 到 j 行，行号从 0 开始且不包含 j。所有文本统一按照 UTF-8 和 LF 校验。
+双击新工作区的 `Start_Studio.cmd`，打开它打印的本机地址，通常是 [http://127.0.0.1:7862](http://127.0.0.1:7862)。端口占用时安装工具会选择其他空闲端口，也可在安装时指定 `--studio-port`。启动器只启动 Studio，ComfyUI 保留原来的启动方式。
 
-1. 修改源码或片段。发版时同步更新 `assembly.json` 中的 version、`studio_release.py` 中的 VERSION、`index.html.part` 中的 studioVersion 和 `CHANGELOG.md`。
-2. 从仓库根目录运行 `py -3.12 release.py --base ..\Upstream --refresh`，检查摘要变动并使用新目录进行组装测试。仅复核或复现时去掉 `--refresh`，使用 `--out` 指定空的包目录。
-3. 在新组装目录的虚拟环境中执行 `python Scripts/test_studio_release.py` 和 `python Scripts/test_lora_hub.py`。后者使用模拟模型文件，需先配置节点目录。
-4. 为通过验证的提交创建对应的 GitHub Release，附上生成的 ZIP，保留文件名。测试标签使用 `v0.x.y-alpha.N` 或 `v0.x.y-beta.N`，发布时勾选 Pre-release。正式标签使用 `v0.x.y`。主分支的新提交不会被当作已发行版本。
+本机路径保存在工作区的 `Runtime/studio-paths.json`。如需调整端口或服务地址，先备份 `PromptStudio/config.json`。请仅在回环地址运行。
 
-[MIT 许可](LICENSE) 适用于本项目的新增部分。请同时阅读 [NOTICE.md](NOTICE.md)。
+## 模型和可选组件
+
+标准工作流使用 [Anima 官方模型仓库](https://huggingface.co/circlestone-labs/Anima/tree/main/split_files) 中对应的三个 Safetensors 文件。检测到已有文件会复用原路径。API 能列出名称只说明模型已注册，实际生成仍取决于权重和显存等运行条件。
+
+| 组件 | 文件名 | ComfyUI 常用目录 |
+| --- | --- | --- |
+| 扩散模型 | `anima-base-v1.0.safetensors` | `models/diffusion_models` |
+| 文本编码器 | `qwen_3_06b_base.safetensors` | `models/text_encoders` |
+| VAE | `qwen_image_vae.safetensors` | `models/vae` |
+
+- **多 LoRA。** 把 Anima LoRA 放入工作区的 `LoRA` 文件夹。ComfyUI 也需要能找到它们。若尚未映射，请在原有启动命令中加入 `--extra-model-paths-config` 和工作区内 `extra_model_paths.yaml` 的绝对路径。Studio 使用基础模型文件头核对兼容性。Turbo 工作流还需对应的加速权重。
+- **在线功能。** 页面检查更新、下载安装包和远程素材需要本机的 DirectFetch 与 FlowWatch。程序会检查常用工具目录和 PATH，也可在启动前设置 `ANIMA_DIRECT_FETCH`、`ANIMA_FLOWWATCH` 指向可信的可执行文件。它们未随仓库分发。无法验证直连时暂停下载，可从 [GitHub Releases](https://github.com/m4iii/AnimaStudio/releases) 核对版本。
+- **Civitai。** 需要账号授权的资源可在「LoRA 管理器 → 密钥管理」添加或删除本机凭据。请勿把密钥写进配置示例、截图或问题反馈。
+- **可选词库。** 已有授权的本地扩展资源可用 `ANIMA_ENABLE_LOCAL_LIBRARIES=1` 启用。封面、中文补充索引和预览依赖本机资料，首次安装可能不完整。
+
+## 从旧版升级
+
+**检查与安装分开。** 点顶栏版本号查询 GitHub，查看发布说明。只有点击「更新并重启」才会下载安装包。打开网页、刷新页面或查看新版本不会启动升级。
+
+| 当前安装 | 操作 |
+| --- | --- |
+| v0.1.0 正式版 | 在原页面检查正式版并下载 ZIP。该版本只支持下载，首次迁移需执行下方命令 |
+| v0.1.1 Beta | 点版本号，确认目标为 `v0.1.1` 后点击「更新并重启」，随后切回正式渠道 |
+| v0.1.1 及后续正式版 | 同样由你点击安装。只检查正式发布，普通代码提交及预发布不会触发升级 |
+
+### v0.1.0 一次性迁移
+
+关闭旧 Studio，保留旧工作区和指定的上游源码。解压 v0.1.1 后，在新版发布包目录运行以下命令，将 `..\MyStudio` 替换为原工作区根目录，里面应有 `PromptStudio` 和 `Runtime`。
+
+```powershell
+.\Install.cmd --upgrade ..\MyStudio --base ..\Upstream
+```
+
+工具核对旧版程序文件，在 `Backups` 留存备份，补齐安装记录。配置、模型、作品、词表、工作流和原 Python 环境都会保留。迁移后按原方式启动。遇到本地程序改动时会停止，请另选新目录安装并自行合并定制内容。
+
+### 更新保护
+
+点击安装后会校验来源、版本、ZIP 大小和 SHA-256，再备份并替换程序。生成或下载任务占用期间会暂缓。启动检查失败时会尝试恢复旧版。保留 `Runtime/studio-update` 中的安装记录及组装所需文本。安装日志位于 `Backups/Studio-版本号-任务编号/install.log`。如发布说明要求更换上游基础或 Python 依赖，请依该版本说明另行部署。
+
+## 相关项目
+
+| 项目 | 与 AnimaStudio 的关系 |
+| --- | --- |
+| [amarara69 / AnimaPromptStudio](https://github.com/amarara69/AnimaPromptStudio) | 上游提示词工作台和基础词表，安装时读取固定提交 |
+| [ComfyUI](https://github.com/Comfy-Org/ComfyUI) · [官方文档](https://docs.comfy.org/) | 在本机加载模型、运行工作流并返回生成结果 |
+| [nregret / Comfyui-Anima-Tools](https://github.com/nregret/Comfyui-Anima-Tools/tree/0aeab65241893d9783946892c8b215f09f96ab27) | 已验证的节点版本，提供多 LoRA 加载和管理器模块 |
+| [Anima](https://huggingface.co/circlestone-labs/Anima) · [官方 LoRA](https://huggingface.co/circlestone-labs/Anima-Official-LoRAs) | 基础模型、编码器、VAE 与可选加速权重 |
+| [Civitai](https://civitai.com/) | 可选的风格 LoRA 检索、样图和授权下载来源 |
+
+## 开发与许可
+
+`src/` 存放新增文件，`changes/` 存放本项目编写的改动片段。组装工具按 `assembly.json` 逐项校验上游基础文件与结果。只想离线组装时可以运行 `python assemble.py --base ..\Upstream --out ..\MyStudio`，随后自行配置虚拟环境和启动方式。
+
+发布时同步维护 `assembly.json`、`studio_release.py`、`index.html.part` 的版本号与 [CHANGELOG.md](CHANGELOG.md)。运行 `python -m unittest test_deploy` 和 `python release.py --base ..\Upstream --refresh`，在独立目录验证发布包。普通改动可累积到同一次发布。附加包名称使用 `AnimaPromptStudio-v0.x.y.zip`，预发布需带 `-alpha.N` 或 `-beta.N` 并标记 Pre-release。
+
+[MIT 许可](LICENSE) 适用于本项目的新增部分。上游程序、模型及第三方资料的许可见 [NOTICE.md](NOTICE.md) 与各项目说明。

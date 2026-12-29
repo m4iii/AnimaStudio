@@ -14,7 +14,7 @@ from .civitai_direct import DirectError, _receive_direct
 from .local_controls import ROOT
 from . import studio_update
 
-VERSION = "v0.1.1-beta.2"
+VERSION = "v0.1.1"
 REPO = "m4iii/AnimaStudio"
 SITE = f"https://github.com/{REPO}/releases"
 RELEASES = f"https://api.github.com/repos/{REPO}/releases"
