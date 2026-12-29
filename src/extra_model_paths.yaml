@@ -1,0 +1,8 @@
+anima_local:
+  base_path: .
+  is_default: true
+  diffusion_models: Models/diffusion_models
+  text_encoders: Models/text_encoders
+  vae: Models/vae
+  loras: LoRA
+  custom_nodes: CustomNodes

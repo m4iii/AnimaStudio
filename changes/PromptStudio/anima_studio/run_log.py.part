@@ -1,0 +1,34 @@
+@@ANIMA_BASE 0 2
+import json
+from threading import Lock
+@@ANIMA_BASE 2 6
+    def __init__(self, max_items=300, timing_log=None):
+@@ANIMA_BASE 7 8
+        self._timing_log = timing_log
+        self._lock = Lock()
+        self.timings = {}
+        if timing_log and timing_log.is_file():
+            with timing_log.open(encoding="utf8", errors="replace") as f:
+                for line in f:
+                    try:
+                        entry = json.loads(line)
+                        details = entry["details"]
+                        self.timings[details["prompt_id"]] = details["timing"]
+                        self._items.appendleft(entry)
+                    except (ValueError, KeyError, TypeError):
+                        continue
+@@ANIMA_BASE 8 16
+        with self._lock:
+            self._items.appendleft(entry)
+            if details.get("timing") and details.get("prompt_id"):
+                self.timings[details["prompt_id"]] = details["timing"]
+                if self._timing_log:
+                    try:
+                        with self._timing_log.open("a", encoding="utf8") as f:
+                            f.write(json.dumps(entry, ensure_ascii=False)+"\n")
+                    except OSError:
+                        # A read-only log folder must not prevent saving the image.
+                        pass
+@@ANIMA_BASE 17 29
+        with self._lock:
+            return list(self._items)[:limit]

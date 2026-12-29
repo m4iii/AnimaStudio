@@ -1,0 +1,86 @@
+setNegative(null);
+@@ANIMA_BASE 34 35
+const narrowScreen = window.matchMedia("(max-width: 960px)");
+function setPanel(open) {
+  els.workspace.classList.toggle("browse-only",!open);
+  const toggle = byId("focusGallery");
+  toggle.setAttribute("aria-pressed",String(!open));
+  toggle.title = open ? "收起创作面板" : "展开创作面板";
+  toggle.setAttribute("aria-label",toggle.title);
+  const overlay = narrowScreen.matches && open;
+  byId("scrim").hidden = !overlay;
+  document.querySelector(".collection").inert = overlay;
+  byId("searchPage").inert = overlay;
+  document.querySelector(".mast").inert = overlay;
+  if (overlay) {
+    byId("mobileClose").focus();
+@@ANIMA_BASE 105 106
+}
+function announce(message) {
+  const box = byId("libraryNotice");
+  box.textContent = message;
+  box.hidden = false;
+  clearTimeout(box._timer);
+  box._timer = setTimeout(() => { box.hidden = true; },3000);
+@@ANIMA_BASE 107 109
+byId("homeBtn").onclick = () => setGalleryMode(false);
+byId("mobileEdit").onclick = () => setPanel(true);
+byId("mobileClose").onclick = byId("scrim").onclick = () => {
+  setPanel(false);
+  byId("mobileEdit").focus();
+};
+narrowScreen.addEventListener?.("change",event => setPanel(!event.matches));
+setPanel(!narrowScreen.matches);
+for (const section of document.querySelectorAll(".prompt-section, #prefixEdit")) {
+  const key = "anima.editor.section."+section.id;
+  try {
+    const stored = localStorage.getItem(key);
+    if (stored !== null) section.open = stored === "1";
+  } catch {}
+  section.addEventListener("toggle",()=>{
+    try { localStorage.setItem(key,section.open ? "1" : "0"); } catch {}
+@@ANIMA_BASE 117 118
+}
+initSelectedResize();
+browseZoom.bind(byId("zoom"),els.tagGrid,catalogFlow);
+document.addEventListener("keydown",event => {
+  if (event.defaultPrevented || event.isComposing || document.querySelector("dialog[open]")) return;
+  const gallery = els.workspace.classList.contains("gallery-mode");
+  const closed = els.workspace.classList.contains("browse-only");
+  if (gallery && picking && !event.target.closest("input:not([type=checkbox]),textarea,select,[contenteditable]")) {
+    if (event.key==="Escape") {
+      setPicking(false);
+      byId("gallerySelect").focus();
+    } else if (isDeleteKey(event) && picked.size) confirmWorkRemoval([...picked.values()]);
+    else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase()==="a") pickCurrentPage(true);
+    else return;
+    event.preventDefault();
+    return;
+@@ANIMA_BASE 129 130
+  if (event.key === "Escape" && narrowScreen.matches && !closed) {
+    byId("mobileClose").click();
+  } else if (event.key === "/" && !event.ctrlKey && !event.altKey && !event.metaKey &&
+             !event.target.closest("input, textarea, select, [contenteditable]") && (!narrowScreen.matches || closed)) {
+    event.preventDefault();
+    const search=byId("globalSearchInput");
+    search.focus();
+    search.select?.();
+@@ANIMA_BASE 133 134
+});
+for (const dialog of document.querySelectorAll("dialog")) {
+  dialog.addEventListener("click",event => {
+    if (event.target !== dialog || (dialog===deleteDialog && deleteButton.disabled)) return;
+    const rect = dialog.getBoundingClientRect();
+    if (event.clientX < rect.left || event.clientY < rect.top ||
+        event.clientX > rect.right || event.clientY > rect.bottom) dialog.close();
+@@ANIMA_BASE 192 195
+artistView.init();
+@@ANIMA_BASE 1264 1265
+  .then(activeTasks => {
+    renderSelected();
+    studioDraft.start();
+    if (state.taskTracking) studioTasks.resume(activeTasks);
+    studioWorkspace.start();
+    return Promise.all([loadFacets(), loadTags()]);
+  })
+@@ANIMA_BASE 1267 1271

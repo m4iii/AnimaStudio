@@ -1,0 +1,58 @@
+{
+  "server": {
+    "host": "127.0.0.1",
+    "port": 7862
+  },
+  "comfyui": {
+    "base_url": "http://127.0.0.1:8188",
+    "timeout_seconds": 600
+  },
+  "workflow": {
+    "default": "base",
+    "options": [
+      {
+        "id": "base",
+        "label": "标准质量 · Anima Base",
+        "source": "../Workflows/base.json",
+        "output": "../Workflows/base.generated.json",
+        "defaults": {
+          "width": 1024,
+          "height": 1024,
+          "steps": 30,
+          "cfg": 4
+        }
+      },
+      {
+        "id": "turbo",
+        "label": "快速生成 · Turbo",
+        "source": "../Workflows/turbo.json",
+        "output": "../Workflows/turbo.generated.json",
+        "defaults": {
+          "width": 1024,
+          "height": 1024,
+          "steps": 8,
+          "cfg": 1
+        }
+      },
+      {
+        "id": "custom",
+        "label": "自定义组合 · 多 LoRA",
+        "source": "../Workflows/custom.json",
+        "output": "../Workflows/custom.generated.json",
+        "defaults": {
+          "width": 1024,
+          "height": 1024,
+          "steps": 30,
+          "cfg": 4
+        }
+      }
+    ]
+  },
+  "data": {
+    "tag_dir": "../Datasets/tags",
+    "tag_file": "../Datasets/tags.json",
+    "manifest_file": "../Datasets/source_manifest.json",
+    "generated_dir": "../Outputs/Gallery",
+    "image_cache_dir": "../Datasets/previews"
+  }
+}

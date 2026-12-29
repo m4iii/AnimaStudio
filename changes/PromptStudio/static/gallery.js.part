@@ -1,0 +1,429 @@
+function showGalleryLayout(active) {
+@@ANIMA_BASE 844 847
+  byId("homeBtn").setAttribute("aria-current", active ? "false" : "page");
+  els.galleryBtn.setAttribute("aria-current", active ? "page" : "false");
+  els.reloadDataBtn.hidden = active;
+  els.refreshGalleryBtn.hidden = !active;
+  byId("focusGallery").hidden = active;
+}
+
+function setGalleryMode(active) {
+  if (!byId("searchPage").hidden) studioSearch.exit();
+  closeWorkMenu();
+  dismissChoices();
+  if (!active) setPicking(false);
+  showGalleryLayout(active);
+  if (narrowScreen.matches) setPanel(false);
+@@ANIMA_BASE 849 855
+async function loadGallery(keepPosition=false) {
+  closeWorkMenu();
+  const requestId=++state.galleryRequest;
+  const top=keepPosition ? els.galleryGrid.scrollTop : 0;
+  if (!keepPosition) els.galleryGrid.innerHTML = '<div class="grid-loading">正在读取生成记录…</div>';
+  if (!keepPosition) {
+    pageWorks=[];
+    syncPicked();
+  }
+  try {
+    const data=await listWorks({page:state.galleryPage,pageSize:state.galleryPageSize,
+      trash:state.galleryTrash,q:state.galleryQuery});
+    if (requestId!==state.galleryRequest) return;
+    const remaining=Number(data.trash_count || 0);
+    if (state.galleryTrash && remaining===0) {
+      await switchGallery(false);
+      return;
+    }
+    const trash=byId("galleryTrash");
+    trash.hidden=!remaining;
+    trash.innerHTML=studioIcon(state.galleryTrash ? "left" : "trash")+(state.galleryTrash ? "返回图库" : "旧回收区 · "+remaining);
+@@ANIMA_BASE 866 872
+    els.galleryGrid.scrollTop=top;
+@@ANIMA_BASE 872 875
+    els.gallerySummary.textContent = `第 ${start}–${end} 项 · 共 ${state.galleryTotal} 条记录`;
+    updateGalleryPager();
+  } catch (error) {
+    if (requestId!==state.galleryRequest) return;
+@@ANIMA_BASE 878 887
+  els.galleryPageInfo.textContent = `第 ${state.galleryPage} / ${state.galleryPageCount} 页`;
+@@ANIMA_BASE 888 891
+  closeWorkMenu();
+  els.galleryGrid.innerHTML = "";
+  pageWorks=items.filter(run=>run.name && run.revision);
+  pickAnchor=null;
+  for (const run of pageWorks) {
+    if (picked.has(run.name) && picked.get(run.name).revision!==run.revision) picked.delete(run.name);
+  }
+  if (!items.length) {
+    syncPicked();
+    const empty=document.createElement("p");
+    empty.className="grid-loading";
+    empty.textContent=state.galleryQuery ? "没有匹配的作品" : "暂无生成记录";
+    els.galleryGrid.append(empty);
+@@ANIMA_BASE 894 899
+  syncPicked();
+}
+
+function renderGalleryCard(source) {
+  const run=workRecord(source);
+@@ANIMA_BASE 902 909
+      images.append(workImageButton(run,image,els.galleryGrid,state.galleryTrash));
+    }
+  } else {
+    images.innerHTML = '<div class="gallery-empty-image">暂无图片</div>';
+  }
+
+  const {image_size:imageSize,sampling,workflow}=run;
+  const timing = timingLabel(run.comfyui.timing,"");
+  const prompt = savedWorkPrompt(run);
+@@ANIMA_BASE 929 941
+      <span>${Number(run.images?.length || 0)} 张</span>
+      ${timing ? '<span>'+escapeHtml(timing)+'</span>' : ""}
+    </div>
+    <p class="gallery-prompt">${escapeHtml(prompt || "未保存提示词")}</p>
+    <details class="gallery-details">
+      <summary>查看生成参数</summary>
+@@ANIMA_BASE 947 950
+  appendWorkContent(body,run,body.querySelector(".gallery-details"));
+  card.append(images);
+  if (run.name && run.revision) {
+    card.dataset.work=run.name;
+    const pick=document.createElement("button");
+    pick.type="button";
+    pick.className="work-pick";
+    pick.title="选择作品";
+    pick.setAttribute("aria-label","选择 "+formatDateTime(run.created_at)+" 的作品");
+    pick.innerHTML="<span>"+studioIcon("check")+"</span>";
+    pick.onclick=event=>toggleWork(run,event.shiftKey);
+    images.append(pick);
+    const action=document.createElement("button");
+    action.type="button";
+    const date=formatDateTime(run.created_at);
+    if (state.galleryTrash) {
+      action.className="quiet restore-work";
+      action.innerHTML=studioIcon("undo")+"恢复";
+      action.setAttribute("aria-label","恢复 "+date+" 的作品");
+      action.onclick=()=>restoreWorks([run]);
+    } else {
+      action.className="work-more";
+      action.innerHTML=studioIcon("more");
+      action.title="更多操作";
+      action.setAttribute("aria-label",date+" 的作品，更多操作");
+      action.setAttribute("aria-haspopup","menu");
+      action.setAttribute("aria-controls","workMenu");
+      action.setAttribute("aria-expanded","false");
+      action.onclick=()=>workContext?.trigger===action ? closeWorkMenu(true) : openWorkMenu(action,run,workflow.seed);
+      action.onkeydown=event=>{
+        if (!["ArrowUp","ArrowDown"].includes(event.key)) return;
+        event.preventDefault();
+        openWorkMenu(action,run,workflow.seed,event.key==="ArrowUp");
+      };
+      card.addEventListener("keydown",event=>{
+        if (picking || !isDeleteKey(event) || !event.target.closest(".work-more,.preview-trigger,.gallery-info > summary,.work-pick")) return;
+        event.preventDefault();
+        closeWorkMenu();
+        confirmWorkRemoval([run]);
+      });
+    }
+    card.append(action);
+  }
+  card.append(generationDetails(body));
+@@ANIMA_BASE 951 954
+const deleteDialog=byId("deleteDialog");
+const deleteButton=byId("confirmDelete");
+const workMenu=byId("workMenu");
+let workContext=null;
+
+function isDeleteKey(event) {
+  return event.key==="Delete" && !event.repeat && !event.isComposing && !event.altKey &&
+    !event.ctrlKey && !event.shiftKey && !event.metaKey && !deleteDialog.open;
+}
+
+function closeWorkMenu(restoreFocus=false) {
+  if (!workContext) return;
+  const {trigger}=workContext;
+  workContext=null;
+  workMenu.hidden=true;
+  trigger.setAttribute("aria-expanded","false");
+  if (restoreFocus) trigger.focus({preventScroll:true});
+}
+
+function menuActions() {
+  return [...workMenu.querySelectorAll("button")].filter(button=>!button.disabled);
+}
+
+function openWorkMenu(trigger,run,seed,last=false) {
+  closeWorkMenu();
+  workContext={trigger,run,seed};
+  trigger.setAttribute("aria-expanded","true");
+  byId("workUse").disabled=!hasWorkPrompt(run);
+  byId("workReuse").disabled=!hasWorkPrompt(run);
+  byId("workCopy").disabled=!savedWorkPrompt(run);
+  byId("workSeed").disabled=!generationRules.validSeed(seed);
+  workMenu.hidden=false;
+  // The grid is independently scrollable. Keep the menu within the viewport
+  // even when the last visible card only shows its top edge.
+  const rect=trigger.getBoundingClientRect();
+  const grid=els.galleryGrid.getBoundingClientRect();
+  const x=Math.min(rect.right,window.innerWidth-8)-workMenu.offsetWidth;
+  const below=rect.bottom+6;
+  const above=rect.top-6-workMenu.offsetHeight;
+  const limit=window.innerHeight-workMenu.offsetHeight-8;
+  const fitsBelow=below+workMenu.offsetHeight<=grid.bottom-4;
+  const y=!fitsBelow && above>=grid.top+4 ? above : Math.min(below,limit);
+  workMenu.style.left=Math.max(8,x)+"px";
+  workMenu.style.top=Math.max(8,y)+"px";
+  menuActions().at(last ? -1 : 0).focus({preventScroll:true});
+}
+
+function dismissOutsideMenu(event) {
+  if (workContext && !workMenu.contains(event.target) && !workContext.trigger.contains(event.target)) closeWorkMenu();
+}
+document.addEventListener("pointerdown",dismissOutsideMenu);
+document.addEventListener("focusin",dismissOutsideMenu);
+els.galleryGrid.addEventListener("scroll",()=>closeWorkMenu(),{passive:true});
+window.addEventListener("resize",()=>closeWorkMenu());
+workMenu.addEventListener("keydown",event=>{
+  if (!workContext) return;
+  if (event.key==="Tab") {
+    closeWorkMenu(true);
+    return;
+  }
+  const items=menuActions(), index=items.indexOf(event.target);
+  const keys={ArrowDown:(index+1)%items.length,ArrowUp:(index+items.length-1)%items.length,Home:0,End:items.length-1};
+  if (event.key==="Escape") closeWorkMenu(true);
+  else if (isDeleteKey(event)) byId("workTrash").click();
+  else if (Object.hasOwn(keys,event.key)) items[keys[event.key]].focus({preventScroll:true});
+  else return;
+  event.preventDefault();
+  event.stopPropagation();
+});
+workMenu.addEventListener("click",async event=>{
+  const item=event.target.closest("button");
+  if (!workContext || !item || item.disabled) return;
+  const {run,seed}=workContext;
+  closeWorkMenu(true);
+  if (item.id==="workUse") useWorkPrompt(run);
+  if (item.id==="workReuse") await reuseWork(run);
+  if (item.id==="workTrash") confirmWorkRemoval([run]);
+  if (item.id==="workSeed") {
+    localControls.setSeed(String(seed));
+    announce("已固定 Seed · "+seed);
+  }
+  if (item.id==="workCopy") await copyWorkPrompt(run);
+});
+
+// Retain selection across pages within one search, keyed by Studio run and
+// revision. Page-wide actions never silently include unvisited results.
+const picked=new Map();
+let picking=false, pickAnchor=null, pageWorks=[], galleryLocation=null, changingWorks=false;
+
+function setPicking(on) {
+  closeWorkMenu();
+  picking=on;
+  if (!on) { picked.clear(); pickAnchor=null; }
+  syncPicked();
+}
+function syncPicked() {
+  byId("galleryBrowse").hidden=picking;
+  byId("gallerySelection").hidden=!picking;
+  els.galleryGrid.classList.toggle("picking",picking);
+  const toggle=byId("gallerySelect");
+  toggle.disabled=changingWorks || (!picking && !pageWorks.length);
+  if (toggle.getAttribute("aria-expanded")!==String(picking)) {
+    toggle.setAttribute("aria-expanded",String(picking));
+    toggle.innerHTML=studioIcon(picking ? "close" : "select")+(picking ? "取消" : "选择");
+    toggle.title=picking ? "退出选择 (Esc)" : "选择作品";
+  }
+  const current=pageWorks.filter(r=>picked.has(r.name)).length;
+  byId("pickedCount").textContent="已选 "+picked.size+" 件";
+  const check=byId("pickPage");
+  check.checked=current>0 && current===pageWorks.length;
+  check.indeterminate=current>0 && current<pageWorks.length;
+  check.disabled=changingWorks || !pageWorks.length;
+  for (const id of ["clearPicked","copyPicked","restorePicked","deletePicked"]) {
+    byId(id).disabled=changingWorks || !picked.size;
+  }
+  byId("restorePicked").hidden=!state.galleryTrash;
+  byId("copyPicked").hidden=state.galleryTrash;
+  for (const card of els.galleryGrid.querySelectorAll("[data-work]")) {
+    const selected=picked.has(card.dataset.work);
+    card.classList.toggle("picked",selected);
+    const pick=card.querySelector(".work-pick");
+    pick.setAttribute("aria-pressed",String(selected));
+    pick.title=selected ? "取消选择" : "选择作品";
+    pick.disabled=changingWorks;
+    for (const button of card.querySelectorAll(".preview-trigger")) button.disabled=picking;
+  }
+}
+
+function selectRun(run,on) {
+  if (on) picked.set(run.name,run);
+  else picked.delete(run.name);
+}
+function toggleWork(run,range) {
+  if (changingWorks) return;
+  const start=pageWorks.findIndex(it=>it.name===pickAnchor);
+  const end=pageWorks.indexOf(run);
+  const on=!picked.has(run.name);
+  if (range && start>=0 && end>=0) {
+    for (const it of pageWorks.slice(Math.min(start,end),Math.max(start,end)+1)) selectRun(it,on);
+  } else selectRun(run,on);
+  pickAnchor=run.name;
+  setPicking(true);
+}
+function pickCurrentPage(on) {
+  if (changingWorks) return;
+  for (const run of pageWorks) selectRun(run,on);
+  pickAnchor=null;
+  syncPicked();
+}
+byId("gallerySelect").onclick=()=>setPicking(!picking);
+byId("clearPicked").onclick=()=>{picked.clear();pickAnchor=null;syncPicked();};
+byId("pickPage").onchange=event=>pickCurrentPage(event.target.checked);
+byId("deletePicked").onclick=()=>confirmWorkRemoval([...picked.values()]);
+byId("restorePicked").onclick=()=>restoreWorks([...picked.values()]);
+byId("copyPicked").onclick=async ()=>{
+  const prompts=[...picked.values()].map(savedWorkPrompt).filter(Boolean);
+  if (!prompts.length) return announce("所选作品没有保存提示词");
+  try {
+    await writeClipboard(prompts.join("\n\n"));
+    announce("已复制 "+prompts.length+" 组提示词");
+  } catch { announce("无法访问剪贴板，请检查浏览器权限。"); }
+};
+
+async function switchGallery(trash) {
+  setPicking(false);
+  if (trash) galleryLocation={page:state.galleryPage,query:state.galleryQuery,top:els.galleryGrid.scrollTop};
+  state.galleryTrash=trash;
+  byId("galleryTrash").setAttribute("aria-pressed",String(trash));
+  byId("galleryTitle").textContent=trash ? "旧回收区" : "生成图库";
+  clearTimeout(els.gallerySearchInput._timer);
+  state.galleryPage=trash ? 1 : galleryLocation?.page || 1;
+  state.galleryQuery=els.gallerySearchInput.value=trash ? "" : galleryLocation?.query || "";
+  await loadGallery();
+  if (!trash && !state.galleryTrash) els.galleryGrid.scrollTop=galleryLocation?.top || 0;
+}
+byId("galleryTrash").onclick=()=>switchGallery(!state.galleryTrash);
+
+async function changeWorks(runs,action,originals=false,trash=state.galleryTrash) {
+  const data={items:runs.map(({name,revision})=>({name,revision})),trash};
+  if (action==="delete") Object.assign(data,{confirm:"permanent",originals});
+  const result=await api("/api/generated/"+action,{
+    method:"POST",headers:{"X-Anima-Studio":"gallery"},body:JSON.stringify(data)
+  });
+  workChanges.emit(action);
+  return result;
+}
+
+const originalsBox=byId("deleteOriginals");
+originalsBox.onchange=()=>{
+  byId("originalHint").textContent=originalsBox.checked ?
+    "原图也会永久删除。若内容不同或仍被其他作品引用，将取消整批操作。" :
+    "原图将保留在 Outputs/ComfyUI 文件夹中。";
+  byId("deleteError").textContent="";
+};
+function confirmWorkRemoval(runs) {
+  if (!runs.length || changingWorks || deleteDialog.open) return;
+  closeWorkMenu();
+  const images=runs.flatMap(run=>run.images || []);
+  const count=runs.length;
+  const trash=state.galleryTrash;
+  const current=new Set(pageWorks.map(run=>run.name));
+  const other=runs.filter(r=>!current.has(r.name)).length;
+  const previews=byId("deleteImages");
+  previews.replaceChildren();
+  previews.hidden=!images.length;
+  for (const item of images.slice(0,4)) {
+    const img=document.createElement("img");
+    img.alt="待删除的作品";
+    img.src=generatedAssetUrl(item.asset_path);
+    previews.append(img);
+  }
+  byId("deleteTitle").textContent="永久删除 "+count+" 件作品？";
+  const label=count===1 ? formatDateTime(runs[0].created_at) : "共 "+images.length+" 张图片";
+  byId("deleteLabel").textContent=label+(other ? " · 含其他页 "+other+" 件作品" : "");
+  byId("deleteHint").textContent=(count===1 && images.length ? images.length+" 张图片及其" : "所选作品及其")+
+    "提示词和参数将从 Studio 永久删除，无法撤销。";
+  originalsBox.checked=images.length>0;
+  originalsBox.onchange();
+  byId("originalChoice").hidden=byId("originalHint").hidden=!images.length;
+  const confirmLabel="永久删除"+(count>1 ? " "+count+" 件" : "");
+  deleteButton.textContent=confirmLabel;
+  deleteButton.onclick=async ()=>{
+    if (deleteButton.disabled || !deleteDialog.open || changingWorks) return;
+    changingWorks=true;
+    byId("deleteError").textContent="";
+    deleteButton.textContent="正在删除…";
+    deleteButton.disabled=byId("cancelDelete").disabled=originalsBox.disabled=true;
+    try {
+      const result=await changeWorks(runs,"delete",originalsBox.checked,trash);
+      deleteDialog.close();
+      setPicking(false);
+      const extras=result.originals ? "及 "+result.originals+" 张原图" : "";
+      announce("已永久删除 "+result.count+" 件作品"+extras);
+      await loadGallery(true);
+    } catch(e) {
+      byId("deleteError").textContent=e.message;
+      if (!deleteDialog.open) announce(e.message);
+    } finally {
+      changingWorks=false;
+      deleteButton.textContent=confirmLabel;
+      deleteButton.disabled=byId("cancelDelete").disabled=originalsBox.disabled=false;
+      syncPicked();
+    }
+  };
+  deleteDialog.showModal();
+}
+byId("cancelDelete").onclick=()=>deleteDialog.close();
+deleteDialog.addEventListener("cancel",event=>{if (deleteButton.disabled) event.preventDefault();});
+deleteDialog.addEventListener("close",()=>{
+  byId("deleteImages").replaceChildren();
+  deleteButton.onclick=null;
+});
+async function restoreWorks(runs) {
+  if (!runs.length || changingWorks) return;
+  changingWorks=true;
+  syncPicked();
+  try {
+    const result=await changeWorks(runs,"restore");
+    setPicking(false);
+    announce("已恢复 "+result.count+" 件作品");
+    await loadGallery(true);
+  } catch(e) { announce(e.message); }
+  finally { changingWorks=false;syncPicked(); }
+}
+
+@@ANIMA_BASE 1187 1188
+  setGalleryMode(true);
+@@ANIMA_BASE 1189 1201
+function searchGallery(now=false) {
+  setPicking(false);
+  state.galleryQuery = els.gallerySearchInput.value;
+@@ANIMA_BASE 1203 1205
+  if (now || !state.galleryQuery) loadGallery();
+  else els.gallerySearchInput._timer = window.setTimeout(loadGallery, 180);
+}
+els.gallerySearchInput.addEventListener("input", event => {
+  if (!event.isComposing) searchGallery();
+});
+els.gallerySearchInput.addEventListener("keydown",event=>{
+  if (event.isComposing || event.keyCode===229) return;
+  if (["Enter","Escape"].includes(event.key)) {
+    event.preventDefault();
+    if (event.key==="Escape") els.gallerySearchInput.value="";
+    searchGallery(true);
+  }
+});
+
+// Coalesce a batch of completions. Leave a hidden gallery to reload on demand.
+let refreshWorksTimer;
+workChanges.subscribe(reason=>{
+  if (reason!=="saved" || state.galleryTrash) return;
+  if (!els.workspace.classList.contains("gallery-mode")) {
+    state.galleryRequest++;
+    state.galleryLoaded=false;
+    return;
+  }
+  clearTimeout(refreshWorksTimer);
+  refreshWorksTimer=setTimeout(()=>loadGallery(true),60);
+});

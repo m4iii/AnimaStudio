@@ -1,0 +1,25 @@
+.mast .brand { margin-right: clamp(8px, 1.75vw, 30px); }
+#studioVersion {
+  font: 550 12px/1.2 "Segoe UI",sans-serif; color: var(--muted);
+  border-radius: 5px; padding: 5px 7px; background: var(--soft); white-space: nowrap;
+}
+#studioVersion:hover, #studioVersion.has-update { background: var(--wash); color: var(--accent-text); }
+#releasePanel { width: min(420px,94vw); padding: var(--space-6); }
+#releasePanel header, #releasePanel footer, .release-versions {
+  display: flex; gap: var(--space-3); align-items: center; justify-content: space-between;
+}
+#releasePanel h2 { font-size: 17px; }
+.release-versions { margin-top: var(--space-4); border-block: 1px solid var(--line); padding-block: var(--space-4); }
+.release-versions span { color: var(--muted); font-size: 12px; }
+.release-versions b { display: block; font-size: 17px; color: var(--ink); margin-top: var(--space-1); }
+#releaseStatus { margin: var(--space-4) 0; min-height: 3em; font-size: 13px; line-height: 1.6; color: var(--type); }
+#releaseStatus.is-error { color: var(--error); }
+#releasePanel footer { gap: var(--space-3); flex-wrap: wrap; }
+#releasePage { font-size: 13px; margin-right: auto; color: var(--accent-text); text-decoration: none; }
+#releasePage:hover { text-decoration: underline; }
+#releaseDownload { width: auto; padding-inline: var(--space-3); height: 36px; font-size: 13px; }
+@media (max-width:740px) {
+  .mast .brand { margin-right: var(--space-2); }
+  #studioVersion { font-size: 11px; padding: 4px; }
+  #releasePanel { padding: var(--space-4); }
+}

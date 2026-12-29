@@ -1,0 +1,27 @@
+# Keep local installations and release products outside this repository.
+.venv/
+__pycache__/
+*.py[cod]
+.env*
+*.sqlite*
+*.db
+*.jsonl
+*.log
+*.zip
+*.safetensors
+*.pt
+*.pth
+*.ckpt
+*.png
+*.jpg
+*.webp
+*.img
+**/config.json
+**/Datasets/
+**/Logs/
+**/LoRA/
+**/Models/
+**/CustomNodes/
+**/Outputs/
+**/Runtime/
+**/dist/

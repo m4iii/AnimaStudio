@@ -1,0 +1,308 @@
+// Adapt a live result, task replay or saved record once, before rendering.
+// Never derive the exact prompt from translated chips or trust a stored graph.
+const workChanges=studioSignal();
+const normalisedWork=Symbol("normalisedWork");
+function workRecord(source,request={}) {
+  if (source[normalisedWork]) return source;
+  const meta=source.metadata || {};
+  const workflow={...meta.workflow,...source.workflow};
+  const sampling={...meta.sampling,...source.sampling};
+  const image_size={...meta.image_size,...source.image_size};
+  const comfyui={...meta.comfyui,...source.comfyui};
+  const list=value=>Array.isArray(value) ? value : typeof value==="string" && value ? [value] : [];
+  const selected_tags=list(source.selected_tags?.length ? source.selected_tags : meta.selected_tags);
+  const tags=list(source.tags ?? meta.tags ?? request.tags);
+  const prompt_parts={};
+  for (const key of ["positive_source","raw_prefix","extra_direction"]) {
+    if (typeof request[key]==="string") prompt_parts[key]=request[key];
+  }
+  Object.assign(prompt_parts,meta.prompt_parts,source.prompt_parts);
+  const final_prompt=savedWorkPrompt(source);
+  const random_plan=source.random_plan ?? meta.random_plan;
+  const fields={workflow,sampling,image_size,comfyui,selected_tags,tags,prompt_parts,final_prompt,random_plan};
+  let images=source.images;
+  if (!Array.isArray(images)) {
+    // Prefer Studio's persisted copy. A partially failed save must never shift
+    // the mapping from a ComfyUI image to its thumbnail.
+    const saved=source.saved?.images || [], live=comfyui.images || [];
+    images=live.length ? live.map((image,i)=>{
+      const item=saved[i];
+      if (item?.asset_path && saved.length===live.length &&
+          (!item.source?.filename || item.source.filename===image.filename)) return item;
+      return image;
+    }) : saved;
+  }
+  return {...source,...fields,images,metadata:{...meta,...fields},[normalisedWork]:true};
+}
+
+async function listWorks({page=1,pageSize=24,q="",trash=false,signal}={}) {
+  const params=new URLSearchParams({page,page_size:pageSize});
+  if (trash) params.set("trash","1");
+  if (q.trim()) params.set("q",q.trim());
+  const data=await api("/api/generated?"+params,{signal});
+  return {...data,items:data.items.map(item=>workRecord(item))};
+}
+
+function workImageButton(run,image,scope,trash=false) {
+  const src=image.asset_path ? generatedAssetUrl(image.asset_path,trash) : image.url;
+  return previewButton(src,image.filename,scope,run);
+}
+
+function appendWorkContent(body,run,before=null) {
+  appendWorkTags(body,run,before);
+  appendWorkActions(body,run,run.workflow);
+}
+
+function appendResult(result, title = "Generated", request = {}) {
+@@ANIMA_BASE 800 802
+  const run=workRecord(result,request);
+  const {images}=run;
+  for (const image of images) card.append(workImageButton(run,image,els.resultsArea));
+@@ANIMA_BASE 815 818
+    <h3>${escapeHtml(title)}${escapeHtml(timingLabel(run.comfyui.timing))}</h3>
+    <p>${escapeHtml(savedWorkPrompt(run) || result.error || "")}</p>
+  `;
+  if (run.random_plan?.count!=null) {
+    const summary = document.createElement("p"), plan = run.random_plan;
+    summary.textContent = ["随机搭配 "+plan.count+" / "+plan.limit+" 项",...(plan.notes || [])].join(" · ");
+    body.append(summary);
+  }
+  const workflowName = run.workflow.label || run.workflow.id || "";
+@@ANIMA_BASE 823 825
+    workflowLine.textContent = `工作流 · ${workflowName || "已配置"}${result.workflow_path ? ` (${result.workflow_path})` : ""}`;
+    body.append(workflowLine);
+  }
+  if (!result.error) appendWorkContent(body,run);
+@@ANIMA_BASE 828 831
+    note.textContent = run.comfyui.submitted ? "ComfyUI 没有返回图片。" : "已保存工作流，未提交到 ComfyUI。";
+@@ANIMA_BASE 832 836
+    saved.textContent = `保存位置 · ${result.saved.dir}`;
+    body.append(saved);
+  }
+  card.append(images.length ? generationDetails(body) : body);
+  els.resultsArea.prepend(card);
+  const recent = byId("recent");
+  if (recent.hidden) recent.open = true;
+  recent.hidden = false;
+  byId("resultCount").textContent = els.resultsArea.childElementCount;
+}
+
+function generationDetails(body) {
+  const info = document.createElement("details");
+  info.className = "gallery-info";
+  const summary = document.createElement("summary");
+  summary.innerHTML = '<span class="show-info">查看生成详情</span><span class="hide-info">收起生成详情</span>' + studioIcon("down");
+  info.append(summary,body);
+  return info;
+}
+
+function generatedAssetUrl(assetPath,trash=state.galleryTrash) {
+  const route=trash ? "generated-trash" : "generated-assets";
+  return `/${route}/${String(assetPath || "").split("/").map(part => encodeURIComponent(part)).join("/")}`;
+}
+
+function savedWorkPrompt(run) {
+  // Keep the exact generation text, including weights, escapes and line breaks.
+  return [run.final_prompt, run.metadata?.final_prompt].find(value=>typeof value==="string" && value.trim()) || "";
+}
+
+function hasWorkPrompt(run) {
+  return !!(savedWorkPrompt(run) || run.metadata?.tags?.length || run.tags?.length || run.selected_tags?.length || run.metadata?.selected_tags?.length);
+}
+
+async function copyPromptText(prompt, notify, failure) {
+  try {
+    await writeClipboard(prompt);
+  } catch {
+    return notify(failure);
+  }
+  notify("已复制提示词");
+}
+
+async function copyWorkPrompt(run, notify=announce) {
+  const prompt=savedWorkPrompt(run);
+  if (!prompt) return notify("这件作品没有保存提示词");
+  return copyPromptText(prompt,notify,"无法访问剪贴板，请在生成详情中选中提示词手动复制。");
+}
+
+function appendWorkActions(body, run, workflow) {
+  if (Array.isArray(workflow?.loras)) {
+    const line=document.createElement("div");
+    line.className="work-loras";
+    line.textContent="LoRA · "+(workflow.loras.map(item=>String(item.name).replace(/\.safetensors$/i,"")+
+      " × "+(item.strength_model ?? 1)+(item.enabled===false ? "（已停用）" : "")).join("，") || "无");
+    body.append(line);
+  }
+  const actions=document.createElement("div");
+  actions.className="work-prompt-actions";
+  if (hasWorkPrompt(run)) {
+    const reuse=document.createElement("button");
+    reuse.type="button";
+    reuse.className="reuse-work";
+    reuse.textContent="复用全部设置";
+    reuse.onclick=()=>reuseWork(run);
+    actions.append(reuse);
+    const use=document.createElement("button");
+    use.type="button";
+    use.className="use-work-prompt";
+    use.textContent="仅用提示词";
+    use.onclick=()=>useWorkPrompt(run);
+    actions.append(use);
+  }
+  if (savedWorkPrompt(run)) {
+    const copy=document.createElement("button");
+    copy.type="button";
+    copy.className="copy-work-prompt";
+    copy.title="复制完整正向提示词";
+    copy.innerHTML=studioIcon("copy")+"复制提示词";
+    copy.onclick=()=>copyWorkPrompt(run);
+    actions.append(copy);
+  }
+  localControls.addSeedButton(actions, workflow);
+  if (actions.childElementCount) body.append(actions);
+}
+
+function workPrompt(source) {
+  const run=workRecord(source), meta=run.metadata;
+  const saved=run.tags.length ? run.tags : run.selected_tags;
+  const tags=[];
+  for (const entry of saved) {
+    const raw=typeof entry==="string" ? entry : entry?.raw || entry?.name;
+    if (!raw) continue;
+    const tag=typeof entry==="string" ? {} : entry;
+    tags.push({...tag,name_zh:tag.name_zh || wordZh(raw,run.tooltip_zh),id:tag.id || "restored-"+tags.length+"-"+slugForId(raw),
+      type:tag.type || "tag", name:tag.name || raw,raw});
+  }
+  const final=meta.prompt_parts?.positive_source ?? savedWorkPrompt(run);
+  const negative=run.workflow.negative_prompt;
+  const parts=meta.prompt_parts || {};
+  if (typeof parts.raw_prefix==="string" && typeof parts.extra_direction==="string") {
+    return {tags,final,negative,prefix:parts.raw_prefix,extra:parts.extra_direction};
+  }
+  // Older runs only saved the final text and ordered tags. Locate that block
+  // without treating the commas inside a clothing/character entry as new chips.
+  const tokens=text=>promptParts(text).map(s=>s.trim()).filter(Boolean);
+  const literal=text=>text.replace(/\\([()])/g,"$1");
+  const values=tokens(final), raw=tokens(tagPromptValues(tags).join(", "));
+  const matchAt=(block,start)=>block.every((value,i)=>literal(values[start+i] || "")===literal(value));
+  const start=raw.length ? values.findIndex((_,i)=>matchAt(raw,i)) : -1;
+  const defaults=tokens(state.defaultPrefix || "");
+  const cut=start>=0 ? start : (matchAt(defaults,0) ? defaults.length : 0);
+  const prefix=cut===defaults.length && matchAt(defaults,0) ? state.defaultPrefix : values.slice(0,cut).join(", ");
+  let rest=values.slice(cut+(start>=0 ? raw.length : 0));
+  if (start<0 && raw.length) {
+    for (const word of raw) {
+      const at=rest.findIndex(v=>literal(v)===literal(word));
+      if (at>=0) rest.splice(at,1);
+    }
+  }
+  return {tags,final,negative,prefix,extra:rest.join(", ")};
+}
+
+async function reuseWork(source, ready=()=>true, notify=announce) {
+  const run=workRecord(source);
+  const {workflow:wf,image_size:size,sampling}=run;
+  const option=state.workflows.find(item=>item.id===wf.id);
+  try {
+    if (!option || !Array.isArray(wf.loras) || !generationRules.validSeed(wf.seed) ||
+        !generationRules.valid("image_width",size.width) || !generationRules.valid("image_height",size.height) ||
+        !generationRules.valid("steps",sampling.steps) || !generationRules.valid("cfg",sampling.cfg))
+      throw Error("缺少工作流、Seed、LoRA 或采样记录，可选择「仅用提示词」");
+    if (wf.components && Object.entries(wf.components).some(([k,v])=>option.components?.[k]!==v))
+      throw Error("工作流的模型或采样器已变化，无法完整复用");
+    const stackKey=items=>JSON.stringify((items || []).map(x=>[x.name,x.enabled!==false,Number(x.strength_model ?? 1)]));
+    if ((wf.id==="base" && wf.loras.length) ||
+        (wf.id==="turbo" && stackKey(wf.loras)!==stackKey(option.preset_loras)))
+      throw Error("工作流的原始 LoRA 预设已变化");
+    const fingerprint=()=>JSON.stringify([captureDraft(),generationSettings()]);
+    const before=fingerprint();
+    const local=await localControls.forWork(wf);
+    if (before!==fingerprint()) throw Error("工作区已发生变化，请重新选择作品");
+    if (!ready()) return;
+    // Reproduce this one frame using the exact saved 64-bit seed.
+    useWorkPrompt(run,{...generationSettings(),...size,...sampling,workflow:wf.id,local,count:1,open:true});
+  } catch(error) {
+    notify(error.message+"，已保留当前工作区");
+  }
+}
+
+function useWorkPrompt(source, settings=null) {
+  const run=workRecord(source);
+  const draft=workPrompt(run);
+  if (!draft.final && !draft.tags.length) return announce("这件作品没有保存提示词");
+  const before=captureDraft();
+  const previous=settings && generationSettings();
+  const defaultNegative=typeof draft.negative!=="string";
+  if (settings) {
+    applyGenerationSettings(settings);
+    const wf=run.workflow;
+    if (wf?.negative_custom===false && draft.negative===workflowNegative()) draft.negative=undefined;
+  }
+  if (!draft.final) draft.final=null;
+  setGalleryMode(false);
+  setPanel(true);
+  restoreDraft(draft,typeof run.metadata?.prompt_parts?.raw_prefix==="string");
+  byId("finalEdit").open=true;
+  els.finalPromptInput.focus({preventScroll:true});
+  els.finalPromptInput.scrollTop=0;
+  const notice=byId("libraryNotice");
+  announce(settings ? "已复用生成设置，固定原图 Seed，生成张数为 1"+(defaultNegative ? "。原图未记录负向词，沿用工作流默认值" : "")
+    : state.selected.size ? "已带入提示词和 "+state.selected.size+" 个标签" : "已带入提示词，原记录没有独立标签");
+  const undo=document.createElement("button");
+  undo.type="button";
+  undo.className="undo-prompt";
+  undo.textContent="撤销";
+  undo.onclick=()=>{
+    if (previous) applyGenerationSettings(previous);
+    restoreDraft(before);
+    announce(previous ? "已恢复之前的工作区" : "已恢复之前的提示词");
+  };
+  notice.append(undo);
+  clearTimeout(notice._timer);
+  notice._timer=setTimeout(()=>{notice.hidden=true;undo.remove();},7000);
+@@ANIMA_BASE 956 979
+function appendWorkTags(body, run, before=null) {
+  rememberLabels(run.tooltip_zh);
+  const tags=Array.isArray(run.metadata?.tags) ? run.metadata.tags : [];
+  for (const t of tags) rememberLabels(t?.tooltip_zh);
+  const saved=run.selected_tags?.length ? run.selected_tags : run.metadata?.selected_tags;
+  const entries=saved?.length ? (Array.isArray(saved) ? saved : [saved]) : tags;
+  const raw=entry=>typeof entry==="string" ? entry : String(entry?.raw || entry?.name || "");
+  const byWord=new Map(tags.filter(t=>t && typeof t==="object").map(t=>[promptWordKey(raw(t)),t]));
+  const list=document.createElement("div");
+  list.className="gallery-tag-list";
+  const active=highlightedPromptWords(), seen=new Set();
+  // Keep the saved prompt intact. A click picks one word, even for a compound preset.
+  for (const entry of entries) {
+    for (const part of promptParts(raw(entry))) {
+      const value=part.trim(), key=promptWordKey(value);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      const tag=byWord.get(key);
+      const zh=run.tooltip_zh?.[value] || tag?.name_zh || wordZh(value);
+      const source=tag?.source_group==="r18" || String(tag?.id || "").startsWith("r18-") ? "r18" : "gallery";
+      const button=document.createElement("button");
+      button.type="button";
+      button.dataset.word=key;
+      button.dataset.label=zh ? value+" · "+zh : value;
+      button.innerHTML='<span>'+chipLabel(button.dataset.label,zh)+'</span>';
+      paintPromptWord(button,active);
+      button.addEventListener("click",event=>{
+        togglePromptWord(value,zh,source,event);
+        if (byId("manualActions").hidden) setMode("selected");
+        announce((button.getAttribute("aria-pressed")==="true" ? "已加入工作区 · " : "已从工作区移除 · ")+button.dataset.label);
+      });
+      list.append(button);
+    }
+  }
+  if (list.childElementCount) body.insertBefore(list,before);
+}
+
+function timingLabel(timing,separator=" · ") {
+  const parts=[];
+  for (const [key,label] of [["execution_s","执行"],["queue_s","排队"],["elapsed_s","提交至返回"]]) {
+    const value=timing?.[key];
+    if (Number.isFinite(value) && (key!=="queue_s" || value>=0.01)) parts.push(label+" "+value.toFixed(2)+" 秒");
+  }
+  return parts.length ? separator+parts.join(" · ") : "";
+}

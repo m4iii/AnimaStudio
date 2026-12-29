@@ -1,0 +1,63 @@
+@@ANIMA_BASE 0 3
+import re
+import subprocess
+import tempfile
+import threading
+@@ANIMA_BASE 4 7
+@@ANIMA_BASE 8 11
+from .local_controls import ROOT
+
+from .civitai_direct import FETCH as DIRECT
+PREVIEW_SLOTS = threading.BoundedSemaphore(3)
+ALLOWED = {"cdn.jsdelivr.net", "fastly.jsdelivr.net", "blobs.animadex.net", "raw.githubusercontent.com"}
+@@ANIMA_BASE 11 33
+        payload["has_image"] = False
+        for field in ("image", "image_p2"):
+            if field not in payload:
+                continue
+            remote_url = normalize_remote_url(payload[field])
+            payload[field] = self.cached_url(remote_url)
+            if remote_url:
+                payload["remote_" + field] = remote_url
+                payload["cached" if field == "image" else "cached_p2"] = self._paths_for(remote_url)[0].is_file()
+                payload["has_image"] = True
+@@ANIMA_BASE 40 64
+        if parsed.scheme != "https" or parsed.hostname not in ALLOWED or parsed.username or parsed.port:
+            raise ValueError("未登记的预览图来源")
+@@ANIMA_BASE 66 68
+        with PREVIEW_SLOTS, tempfile.TemporaryDirectory(dir=image_path.parent) as dest:
+            if image_path.is_file():
+                return
+            urls = [remote_url]
+            match = re.fullmatch(r"/gh/([a-zA-Z0-9_-]+/[a-zA-Z0-9_.-]+)@([a-zA-Z0-9_.-]+)/(.+)", parsed.path)
+            if match and parsed.hostname in {"fastly.jsdelivr.net","cdn.jsdelivr.net"}:
+                urls.append("https://raw.githubusercontent.com/{}/{}/{}".format(*match.groups()))
+            if parsed.hostname == "raw.githubusercontent.com" and parsed.path.startswith("/nregret/AnimaTags-DB/"):
+                ref, name = parsed.path.split("/", 4)[3:]
+                urls.append(f"https://fastly.jsdelivr.net/gh/nregret/AnimaTags-DB@{ref}/{name}")
+            for url in urls:
+                result = subprocess.run([str(DIRECT), url, "-o", dest, "--json"],
+                    capture_output=True, timeout=self.timeout, creationflags=subprocess.CREATE_NO_WINDOW)
+                events = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
+                last = events[-1] if events else {}
+                if last.get("direct") is not True or result.returncode == 3:
+                    raise RuntimeError("无法核实直连，已停止请求")
+                if not result.returncode and last.get("state") == "done":
+                    break
+            else:
+                raise RuntimeError(last.get("stage") or "预览图暂不可用")
+            src = Path(last["path"]).resolve()
+            if src.parent != Path(dest).resolve() or src.stat().st_size > 16*1024*1024:
+                raise ValueError("无效的预览图")
+            with src.open("rb") as f:
+                sig = f.read(16)
+            if sig[:4] == b"RIFF" and sig[8:12] == b"WEBP":
+                content_type = "image/webp"
+            elif sig.startswith(b"\x89PNG"):
+                content_type = "image/png"
+            elif sig.startswith(b"\xff\xd8\xff"):
+                content_type = "image/jpeg"
+            else:
+                raise ValueError("预览图格式不支持")
+            src.replace(image_path)
+@@ANIMA_BASE 82 123

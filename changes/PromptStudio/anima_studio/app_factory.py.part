@@ -1,0 +1,295 @@
+@@ANIMA_BASE 0 6
+@@ANIMA_BASE 7 8
+from .image_cache import ImageCache, read_metadata
+from .preview_batch import ScrubIndex, preview_batch
+@@ANIMA_BASE 9 10
+from . import local_controls
+from .local_controls import ROOT
+from .tools_library import read_library, read_my_tags, preview_key
+from .generation import GenerationService, gallery_tags
+@@ANIMA_BASE 11 13
+from .tasks import generation_count, register_tasks
+from .workspace import MAX_BODY as AGENT_MAX_BODY, register_workspace
+from .workflow import WorkflowService
+
+
+# Hand-matched by meaning and source ID. A trait alone (for example, a
+# gesture or the seated yoga pose) does not establish a matching example.
+WORD_EXAMPLES = {
+    "undressing":   ("pose_1792200000017", "undressing"),
+    "on all fours": ("pose_1792200000211", "on all fours"),
+    "arched back":  ("pose_1792200000212", "arched back"),
+    "bent over":    ("pose_1792200000213", "bent over"),
+    "leg lift":     ("pose_1792200000221", "leg lift"),
+    "legs up":      ("pose_1792200000222", "legs up"),
+    "spread legs":  ("pose_1792200000228", "spread legs"),
+    "holding legs": ("pose_1792200000217", "hugging own legs"),
+    "condom":       ("pose_1792200000085", "holding condom"),
+    "bed":          ("bg_1782255870820", "bed"),
+    "bedroom":      ("bg_1782250715458", "bedroom"),
+    "sofa":         ("bg_1782250407493", "sofa"),
+    "bathroom":     ("bg_1782250424897", "bathroom"),
+    "shower":       ("bg_1782251180350", "showering"),
+    "bath":         ("bg_1782250579958", "bathtub"),
+    "car":          ("bg_1782255552964", "car"),
+    "outdoors":     ("bg_1782247480954", "outdoors"),
+    "from above":   ("bg_1782253696119", "from above"),
+    "steam":        ("bg_1782250779699", "steam"),
+}
+@@ANIMA_BASE 14 18
+    log = RunLog(timing_log=ROOT/"Logs/generation-times.jsonl")
+@@ANIMA_BASE 19 24
+    scrub_index = ScrubIndex(image_cache)
+    generation = GenerationService(config, tags, workflow_service, comfyui, generated_assets, LLMClient(config, log))
+
+    @app.get("/api/health")
+    def health():
+        return jsonify(app="Anima Prompt Studio", root=str(ROOT), ok=True)
+
+    @app.get("/api/loras")
+    def loras():
+        return jsonify(items=local_controls.available())
+
+    @app.get("/api/tools-library")
+    def tools_library():
+        response = jsonify(read_library(labels=tags.prompt_labels))
+        response.headers["Cache-Control"] = "private, no-store"
+        return response
+
+    @app.get("/api/my-tags")
+    def my_tags():
+        try:
+            response = jsonify(read_my_tags(labels=tags.prompt_labels))
+        except (OSError, ValueError):
+            response = jsonify(ok=False, error="无法读取「我的 Tag」，请检查 Anima Tools 的个人词库文件。")
+            response.status_code = 500
+        response.headers["Cache-Control"] = "private, no-store"
+        return response
+
+    @app.post("/api/preview-batch")
+    def local_previews():
+        return preview_batch(request.get_json().get("paths"), image_cache, tags)
+
+    @app.get("/api/grid-atlas/<name>")
+    def grid_atlas(name):
+        return scrub_index.send(name)
+
+    @app.get("/api/tools-preview/<source>/<uid>.webp")
+    def tools_preview(source, uid):
+        # Use the same local cache as the selector. A miss must never start a download.
+        key = preview_key(source, uid)
+        if key:
+            image, meta = image_cache._paths_for(key)
+            root = image_cache.cache_dir.resolve()
+            if (image.is_file() and image.resolve().is_relative_to(root)
+                    and meta.is_file() and meta.resolve().is_relative_to(root)):
+                info = read_metadata(meta)
+                if info.get("source_url") == key and info.get("content_type") == "image/webp":
+                    return send_from_directory(image.parent, image.name, mimetype="image/webp", max_age=3600)
+        return "", 404, {"Cache-Control": "no-store"}
+
+    def local_examples(only=None):
+        sources = {t["source_id"]: t for t in tags.tags if t["type"] in ("action","scene")}
+        cache_root = image_cache.cache_dir.resolve()
+        for word, (sid, term) in WORD_EXAMPLES.items():
+            if only is not None and sid != only:
+                continue
+            tag = sources.get(sid)
+            if not tag or not tag.get("image") or term not in tag["tooltip_tags"]:
+                continue
+            path, info = image_cache._paths_for(tag["image"])
+            if not path.is_file() or not path.resolve().is_relative_to(cache_root) or not info.resolve().is_relative_to(cache_root):
+                continue
+            mime = read_metadata(info).get("content_type")
+            if mime in ("image/webp", "image/png", "image/jpeg"):
+                yield word, tag, path, mime
+
+    @app.get("/api/r18-examples/<source_id>")
+    def r18_example(source_id):
+        # Never download on a miss, and never accept a path supplied by a client.
+        for _, _, path, mime in local_examples(source_id):
+            return send_from_directory(path.parent, path.name, mimetype=mime, max_age=86400)
+        return jsonify(error="本地例图不可用"), 404
+
+    @app.get("/api/r18-tags")
+    def r18_tags():
+        # This lookup uses local metadata only. It stays outside the random pool.
+        source = ROOT / "Datasets" / "r18-tags.json"
+        if not source.is_file():
+            return jsonify(items=[], categories={}, stages={}, origins={}, negative_defaults=generation.negative_defaults())
+        data = json.loads(source.read_bytes())
+        examples = {word:dict(url="/api/r18-examples/"+tag["source_id"], group=tag["type"],
+                              name=tag.get("name_zh") or tag["name"], extension=mime.split("/")[1])
+                    for word, tag, _, mime in local_examples()}
+        for row in data["items"]:
+            if row["en"] in examples:
+                row["example"] = examples[row["en"]]
+        return jsonify(**data, negative_defaults=generation.negative_defaults())
+
+    @app.before_request
+    def local_requests():
+        if request.host.split(":")[0] not in ("127.0.0.1", "localhost"):
+            return jsonify(error="Local clients only"), 403
+        if request.method == "POST":
+            if request.endpoint == "local_previews":
+                request.max_content_length = 96 * 1024
+            if request.blueprint == "agent":
+                request.max_content_length = AGENT_MAX_BODY
+            if request.headers.get("Sec-Fetch-Site") == "cross-site" or not request.is_json:
+                return jsonify(error="Expected local JSON request"), 403
+            payload = request.get_json(silent=True)
+            if not isinstance(payload, dict):
+                return jsonify(error="Expected a JSON object"), 400
+            if payload.get("use_llm", False):
+                return jsonify(error="当前本地部署已关闭外部 LLM。"), 400
+
+    @app.after_request
+    def local_assets(response):
+        response.headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; frame-ancestors 'none'"
+        return response
+
+    @app.post("/api/random-preview")
+    def random_preview():
+        # Text-only preview. No prompt files, GPU jobs, gallery entries or task state.
+        try:
+            return jsonify(generation.preview(request.get_json()))
+        except (ValueError, TypeError, KeyError) as exc:
+            return jsonify(ok=False, error=str(exc)), 400
+@@ANIMA_BASE 85 93
+        payload["task_tracking"] = True
+        payload["task_cancellation"] = True
+        payload["active_tasks"] = active_tasks()
+        payload.update(generation.editor_defaults())
+@@ANIMA_BASE 99 101
+
+    @app.get("/api/prompt-labels")
+    def prompt_labels():
+        return jsonify(terms=tags.prompt_labels)
+@@ANIMA_BASE 101 106
+
+    @app.get("/api/catalog-index")
+    def catalog_index():
+        # Only the local All view joins this index with optional libraries.
+        # Do not add personal presets or extensions to the generation pool.
+        response = jsonify(tags.browse_index(scrub_index.slots, request.args.get("q", ""),
+                                             include_artists=request.args.get("scope") != "materials"))
+        response.headers["Cache-Control"] = "private, no-store"
+        return response
+
+    @app.get("/api/catalog-cards")
+    def catalog_cards():
+        ids = request.args.getlist("id")
+        if not 1 <= len(ids) <= 200:
+            return jsonify(ok=False, error="请一次读取 1 至 200 张素材卡"), 400
+        cards = tags.by_ids(ids)
+        if len(cards) != len(ids):
+            return jsonify(ok=False, error="素材库已变动，请刷新索引"), 409
+        response = jsonify(items=[image_cache.tag_payload(tag) for tag in cards])
+        response.headers["Cache-Control"] = "private, no-store"
+        return response
+@@ANIMA_BASE 106 120
+            sidebar=request.args.get("sidebar") == "1",
+            grid_slots=scrub_index.slots if request.args.get("rail") == "1" else None,
+@@ANIMA_BASE 120 124
+    @app.post("/api/artist-library")
+    def update_artist_library():
+        try:
+            return jsonify(ok=True, **tags.update_library(request.get_json()))
+        except ValueError as exc:
+            return jsonify(ok=False, error=str(exc)), 400
+        except Exception as exc:
+            log.error("Saving artist library failed.", exc=exc)
+            return jsonify(ok=False, error="画师记录未能保存，请检查本地数据目录。"), 500
+
+@@ANIMA_BASE 124 127
+            sidebar=request.args.get("sidebar") == "1",
+@@ANIMA_BASE 127 142
+            return jsonify(generation.prepare_prompt(payload))
+@@ANIMA_BASE 160 166
+        try:
+            payload = request.get_json(force=True)
+            items = legacy_results("generate", payload, 1) if payload.get("submit_to_comfyui") else generation.items("generate", payload, 1)
+            return jsonify(next(items))
+@@ANIMA_BASE 223 226
+
+    active_tasks, legacy_results = register_tasks(app, generation.items, log)
+
+    def random_items(payload, count):
+        if payload.get("submit_to_comfyui"):
+            return legacy_results("random", payload, count)
+        return generation.items("random", payload, count)
+@@ANIMA_BASE 226 231
+            count = generation_count("random", payload)
+        except ValueError as exc:
+            return jsonify(ok=False, error=str(exc)), 400
+        try:
+            return jsonify({"ok": True, "results": list(random_items(payload, count))})
+@@ANIMA_BASE 263 270
+        try:
+            count = generation_count("random", payload)
+        except ValueError as exc:
+            return jsonify(ok=False, error=str(exc)), 400
+@@ANIMA_BASE 288 291
+            completed = 0
+            try:
+                for result in random_items(payload, count):
+                    completed += 1
+@@ANIMA_BASE 304 305
+            except Exception as exc:
+                log.error("Random batch item failed.", exc=exc)
+                yield json.dumps({"type": "error", "ok": False, "index": completed + 1,
+                                  "error": str(exc)}, ensure_ascii=False) + "\n"
+                return
+@@ANIMA_BASE 314 348
+            page = generated_assets.list_runs(
+                limit=request.args.get("limit", 100),
+                query=request.args.get("q", ""),
+                page=request.args.get("page", 1),
+                page_size=request.args.get("page_size"),
+                trash=request.args.get("trash")=="1",
+            )
+            tags.localize_gallery(page["items"])
+            return jsonify(ok=True, trash_count=generated_assets.trash_count(), **page)
+@@ANIMA_BASE 357 360
+
+    @app.post("/api/generated/<action>")
+    def change_gallery(action):
+        if action not in {"delete","restore"}:
+            return jsonify(ok=False,error="未知图库操作。"),404
+        if (request.headers.get("X-Anima-Studio")!="gallery" or
+                request.headers.get("Sec-Fetch-Site","same-origin") not in {"same-origin","none"}):
+            return jsonify(ok=False,error="请从本机图库操作。"),403
+        data=request.get_json()
+        if action=="delete" and data.get("confirm")!="permanent":
+            return jsonify(ok=False,error="请先确认永久删除。"),400
+        try:
+            result=generated_assets.change_runs(action,data.get("items"),trash=data.get("trash",False),
+                                               originals=data.get("originals",False))
+            return jsonify(ok=True,**result)
+        except ValueError as exc:
+            return jsonify(ok=False,error=str(exc)),409
+        except OSError as exc:
+            log.error("Gallery operation failed.",exc=exc)
+            return jsonify(ok=False,error="操作未全部完成，请刷新图库并检查文件是否被占用。"),409
+
+    @app.get("/generated-trash/<path:asset_path>")
+    def trash_asset(asset_path):
+        from .generated_assets import IMAGE_EXTENSIONS, RUN_NAME, linked
+        parts=asset_path.split("/")
+        if len(parts)!=2 or not RUN_NAME.fullmatch(parts[0]) or any(c in parts[1] for c in ("\\",":")):
+            return "",404
+        try:
+            root=generated_assets.gallery_dir(True)
+            path=root/parts[0]/parts[1]
+            if path.suffix.lower() not in IMAGE_EXTENSIONS or not path.is_file() or linked(path.parent) or linked(path):
+                return "",404
+            return send_from_directory(root,asset_path)
+        except (ValueError,OSError):
+            return "",404
+@@ANIMA_BASE 360 369
+    from .lora_hub import register as register_lora_hub
+    register_lora_hub(app,tags)
+    from .studio_release import register as register_releases
+    register_releases(app)
+    register_workspace(app, tags, active_tasks)
+@@ANIMA_BASE 369 372

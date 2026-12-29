@@ -1,0 +1,244 @@
+import hashlib
+@@ANIMA_BASE 0 2
+import os
+@@ANIMA_BASE 2 3
+import stat
+@@ANIMA_BASE 3 5
+from threading import RLock
+@@ANIMA_BASE 5 12
+RUN_NAME = re.compile(r"[0-9]{8}-[0-9]{6}-[a-zA-Z0-9_-]{1,180}")
+
+
+def linked(path):
+    return path.is_symlink() or bool(getattr(path.lstat(), "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+
+
+def run_revision(files):
+    snapshot = []
+    for path in sorted(files):
+        attrs = path.lstat()
+        snapshot.append((path.name,attrs.st_size,attrs.st_mtime_ns,attrs.st_ino))
+    return hashlib.sha256(json.dumps(snapshot).encode("utf8")).hexdigest()
+
+
+def check_deletable(path):
+    attrs = path.lstat()
+    if (getattr(attrs, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_READONLY or
+            not os.access(path, os.W_OK)):
+        raise ValueError("所选文件含有只读文件，已取消整批删除。")
+@@ANIMA_BASE 12 18
+        self.gallery_lock = RLock()
+        self._search_index = {}
+@@ANIMA_BASE 18 22
+    def gallery_dir(self, trash=False):
+        gallery = self.root_dir()
+        root = gallery.parent.resolve() / (gallery.name + ("Trash" if trash else ""))
+        if root.is_symlink() or (root.exists() and (linked(root) or not root.is_dir())):
+            raise ValueError("图库路径无效，未操作文件。")
+        return root
+
+    def _checked_run(self, root, item):
+        if not isinstance(item,dict) or not isinstance(item.get("name"),str) or not RUN_NAME.fullmatch(item["name"]):
+            raise ValueError("图库记录编号无效。")
+        folder = root/item["name"]
+        if not folder.is_dir() or linked(folder) or folder.resolve(strict=True) != folder:
+            raise ValueError("记录已移动或不存在，请刷新图库。")
+        files = list(folder.iterdir())
+        if any(linked(p) or not p.is_file() or p.resolve(strict=True).parent != folder for p in files):
+            raise ValueError("目录中有链接或其他目录，已取消操作。")
+        metadata = folder/"metadata.json"
+        if not metadata.is_file() or run_revision(files) != item.get("revision"):
+            raise ValueError("作品已变更，请重新选择。")
+        info = read_json(metadata)
+        if not isinstance(info,dict) or not isinstance(info.get("saved_images"),list) or not info.get("created_at"):
+            raise ValueError("工作台记录不完整，已取消操作。")
+        saved = {}
+        for image in info["saved_images"]:
+            if not isinstance(image,dict) or not isinstance(image.get("filename"),str):
+                raise ValueError("图片记录已变更，已取消操作。")
+            filename = image["filename"]
+            if Path(filename).suffix.lower() not in IMAGE_EXTENSIONS or filename in saved:
+                raise ValueError("图片记录不匹配，已取消操作。")
+            saved[filename] = image.get("source") or {}
+        expected = {"metadata.json","prompt.txt",*saved}
+        if {p.name for p in files} != expected:
+            raise ValueError("目录中有其他文件或缺少已登记的文件，已取消操作。")
+        return folder, files, saved
+
+    def _originals(self, records):
+        # Only this Anima profile's direct output files. Never take a path
+        # from the request or use the absolute path embedded in saved_images.
+        base = self.gallery_dir().parent/"ComfyUI"
+        if not base.is_dir() or linked(base) or base.resolve(strict=True) != base:
+            raise ValueError("无法核实原图目录。可以取消勾选，只删除图库副本。")
+        originals = set()
+        mismatch = "无法核实原图或内容已改变。请取消勾选，只删除图库副本。"
+        for folder, _, saved in records:
+            for filename, source in saved.items():
+                if not isinstance(source,dict):
+                    raise ValueError(mismatch)
+                name = source.get("filename")
+                if (source.get("type")!="output" or source.get("subfolder") or
+                        not isinstance(name,str) or not name or any(c in name for c in "/\\:") or
+                        not re.fullmatch(r"[0-9]{3,}-"+re.escape(name),filename)):
+                    raise ValueError(mismatch)
+                path = base/name
+                if not path.is_file() or linked(path) or path.resolve(strict=True) != path:
+                    raise ValueError(mismatch)
+                with path.open("rb") as original, (folder/filename).open("rb") as copy:
+                    if hashlib.file_digest(original,"sha256").digest() != hashlib.file_digest(copy,"sha256").digest():
+                        raise ValueError(mismatch)
+                originals.add(path)
+        if not originals:
+            return originals
+        # A cached ComfyUI result can appear in more than one Studio run.
+        selected = {record[0] for record in records}
+        names = {p.name.casefold() for p in originals}
+        for root in (self.gallery_dir(), self.gallery_dir(True)):
+            if not root.exists():
+                continue
+            for other in root.iterdir():
+                if other in selected or not RUN_NAME.fullmatch(other.name) or not other.is_dir():
+                    continue
+                meta = other/"metadata.json"
+                if linked(other) or not meta.is_file() or linked(meta):
+                    raise ValueError("其他作品尚未保存完毕或无法核实。请稍后重试，或只删除图库副本。")
+                info = read_json(meta)
+                if not isinstance(info,dict) or not isinstance(info.get("saved_images"),list):
+                    raise ValueError(mismatch)
+                for image in info["saved_images"]:
+                    ref = image.get("source") if isinstance(image,dict) else None
+                    if isinstance(ref,dict) and str(ref.get("filename","")).casefold() in names:
+                        raise ValueError("原图仍被其他作品引用。请取消勾选，只删除图库副本。")
+        return originals
+
+    def change_runs(self, action, items, *, trash=False, originals=False):
+        if not isinstance(items,list) or not items or not isinstance(trash,bool) or not isinstance(originals,bool):
+            raise ValueError("请选择要处理的作品。")
+        if action not in {"restore","delete"} or (action=="restore" and (not trash or originals)):
+            raise ValueError("无效的图库操作。")
+        with self.gallery_lock:
+            source = self.gallery_dir(trash)
+            # Validate the full selection before touching the first file.
+            records = [self._checked_run(source,item) for item in items]
+            if len(set(r[0] for r in records)) != len(records):
+                raise ValueError("同一作品被重复选择。")
+            if action=="restore":
+                destination = self.gallery_dir()
+                for folder, _, _ in records:
+                    target = destination/folder.name
+                    if target.exists() or target.is_symlink() or target.resolve() != target:
+                        raise ValueError("图库中已有同名记录，已取消恢复。")
+                destination.mkdir(exist_ok=True)
+                for folder, _, _ in records:
+                    os.rename(folder,destination/folder.name)
+                    self._search_index.pop(folder, None)
+                return {"count":len(records)}
+            paths = self._originals(records) if originals else set()
+            for path in paths:
+                check_deletable(path)
+            for (folder, files, _), item in zip(records, items):
+                if linked(folder) or run_revision(folder.iterdir()) != item["revision"]:
+                    raise ValueError("作品已变更，请重新选择。")
+                for path in files:
+                    check_deletable(path)
+            # The JPEG/PNG files, text and metadata were individually checked.
+            # Remove only those exact files. Never recursively delete a folder.
+            for folder, files, _ in records:
+                for path in sorted(files,key=lambda p:p.name=="metadata.json"):
+                    path.unlink()
+                folder.rmdir()
+                self._search_index.pop(folder, None)
+            for path in paths:
+                path.unlink()
+            return {"count":len(records),"originals":len(paths)}
+
+    def trash_count(self):
+        with self.gallery_lock:
+            root = self.gallery_dir(True)
+            if not root.exists():
+                return 0
+            return sum(1 for p in root.iterdir() if RUN_NAME.fullmatch(p.name) and p.is_dir() and not linked(p))
+
+    def list_runs(self, *, limit=100, query="", page=1, page_size=None, trash=False):
+        with self.gallery_lock:
+            return self._list_runs(self.gallery_dir(trash),limit,query,page,page_size)
+
+    def _list_runs(self, output_dir, limit, query, page, page_size):
+@@ANIMA_BASE 24 35
+        # Search and pagination share one ordered catalogue. Only materialise
+        # images, safe paths and delete revisions for the visible window.
+        folders = [p for p in output_dir.iterdir() if p.is_dir() and not linked(p)]
+        if query:
+            folders = [p for p in folders if query in self._search_text(p)]
+        folders.sort(key=dir_sort_time, reverse=True)
+@@ANIMA_BASE 43 45
+        total = len(folders)
+@@ANIMA_BASE 46 50
+        runs = [self._run_payload(p, output_dir) for p in folders[start:end]]
+        for run in runs:
+            comfy = run["metadata"]["comfyui"]
+            saved = getattr(self.log,"timings",{}).get(comfy.get("prompt_id"))
+            if saved and not comfy.get("timing"):
+                comfy["timing"] = saved
+@@ANIMA_BASE 50 51
+            "items": runs,
+@@ANIMA_BASE 52 59
+    def save_run(self, *, final_prompt, mode, selected_tags, workflow_path, comfy_payload, label="selected", tags=None, image_size=None, sampling=None, workflow=None, prompt_parts=None, workflow_graph=None, random_plan=None):
+@@ANIMA_BASE 60 80
+            "prompt_parts": prompt_parts or {},
+@@ANIMA_BASE 80 85
+            # The shared generated workflow file is overwritten on the next run.
+            # Keep this exact submitted graph on disk only, out of gallery lists.
+            "workflow_graph": workflow_graph,
+@@ANIMA_BASE 85 89
+                "timing": comfy_payload.get("timing") or {},
+@@ANIMA_BASE 89 94
+        if random_plan is not None:
+            metadata["random_plan"] = random_plan
+@@ANIMA_BASE 94 130
+            "asset_path": f"{run_dir.name}/{target.name}",
+@@ANIMA_BASE 130 150
+    def _search_text(self, run_dir):
+        signature = []
+        for name in ("metadata.json", "prompt.txt"):
+            try:
+                attrs = (run_dir / name).stat()
+                signature.append((attrs.st_size, attrs.st_mtime_ns, attrs.st_ino))
+            except FileNotFoundError:
+                signature.append(None)
+        cached = self._search_index.get(run_dir)
+        if cached and cached[0] == signature:
+            return cached[1]
+        record, prompt = self._read_record(run_dir)
+        value = searchable_run_text(dict(record, name=run_dir.name, final_prompt=prompt))
+        if len(self._search_index) >= 8192:
+            self._search_index.pop(next(iter(self._search_index)))
+        self._search_index[run_dir] = signature, value
+        return value
+
+    @staticmethod
+    def _read_record(run_dir):
+@@ANIMA_BASE 151 157
+        return metadata, prompt
+
+    def _run_payload(self, run_dir, output_dir):
+        metadata, prompt = self._read_record(run_dir)
+        prompt_path = run_dir / "prompt.txt"
+@@ANIMA_BASE 157 165
+            "prompt_parts": metadata.get("prompt_parts") or {},
+@@ANIMA_BASE 165 174
+            "random_plan": metadata.get("random_plan") or {},
+@@ANIMA_BASE 174 177
+            "revision": run_revision(run_dir.iterdir()) if metadata else "",
+@@ANIMA_BASE 177 260
+        value = json.loads(path.read_text(encoding="utf-8"))
+        return value if isinstance(value, dict) else {}
+@@ANIMA_BASE 261 291
+            "name_zh": tag.get("name_zh") or "",
+@@ANIMA_BASE 291 306
+        (run.get("workflow") or {}).get("seed", ""),
+        *[item.get("name", "") for item in (run.get("workflow") or {}).get("loras") or [] if isinstance(item, dict)],
+        *[item.get("name_zh", "") for item in run.get("tags") or [] if isinstance(item, dict)],
+        *(run.get("selected_tags") or []),
+@@ANIMA_BASE 307 309

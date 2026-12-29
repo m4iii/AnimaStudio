@@ -1,0 +1,94 @@
+const byId = id => document.getElementById(id);
+const groupNames = {artist:"画风", character:"角色", clothing:"服装", scene:"场景", action:"动作", expression:"动作 · 表情", all:"全部", tools:"扩展词库", my_tags:"我的 Tag", r18:"R18"};
+@@ANIMA_BASE 0 3
+  catalogViews: {},
+  poseView: "action",
+  sidebarCounts: null,
+  query: "",
+@@ANIMA_BASE 6 14
+  loadSeq: 0,
+  facetSeq: 0,
+  facetData: null,
+@@ANIMA_BASE 17 22
+  negativeDefaults: {},
+@@ANIMA_BASE 22 26
+  promptSource: "", // Full positive text, before the non-destructive negative filter.
+@@ANIMA_BASE 26 28
+  galleryTrash: false,
+  galleryRequest: 0,
+@@ANIMA_BASE 28 49
+@@ANIMA_BASE 50 51
+  facetSidebar: document.querySelector("#facetSidebar"),
+@@ANIMA_BASE 53 56
+@@ANIMA_BASE 58 78
+  manualCount: document.querySelector("#manualCountInput"),
+@@ANIMA_BASE 79 84
+  fixedTagsList: byId("fixedTagsList"),
+@@ANIMA_BASE 84 85
+@@ANIMA_BASE 88 97
+// A single transport for Studio JSON. Never retry a POST here: a missed
+// acknowledgement can still mean that ComfyUI accepted the job.
+function studioRequest(path, options = {}) {
+  return fetch(path, {
+    ...options,
+    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+  });
+}
+
+async function api(path, options = {}) {
+  const response = await studioRequest(path, options);
+  let data;
+  try { data = await response.json(); }
+  catch { throw Error(response.statusText || "服务暂时不可用，请稍后刷新。"); }
+  if (!response.ok || data.ok === false || data.error) {
+@@ANIMA_BASE 104 110
+  const response = await studioRequest(path, {
+    ...options, headers: {Accept:"application/x-ndjson", ...options.headers},
+@@ANIMA_BASE 117 167
+@@ANIMA_BASE 1130 1153
+// Legacy servers lack this field. Live bounds always come from /api/catalog.
+const generationRules = (() => {
+  const fallback = {bounds:{image_width:[64,4096],image_height:[64,4096],steps:[1,150],cfg:[0,30]},
+    max_seed:"18446744073709551615",max_lora_weight:10};
+  let limits=fallback;
+  function configure(data) {
+    limits=data || fallback;
+    for (const [name,input] of Object.entries({image_width:els.imageWidthInput,image_height:els.imageHeightInput,
+        steps:els.stepsInput,cfg:els.cfgInput})) {
+      const [min,max]=limits.bounds[name];
+      input.min=String(min);
+      input.max=String(max);
+    }
+  }
+  function validSeed(value) {
+    if (typeof value!=="string" && !Number.isSafeInteger(value)) return false;
+    return /^\d{1,20}$/.test(String(value)) && BigInt(value)<=BigInt(limits.max_seed);
+  }
+  function clamp(key,value,otherwise) {
+    const [lo,hi]=limits.bounds[key];
+    const number=Number.isFinite(value) ? value : otherwise;
+    return Math.min(hi,Math.max(lo,key==="cfg" ? number : Math.round(number)));
+  }
+  function valid(key,value) {
+    return Number.isFinite(value) && clamp(key,value,0)===value;
+  }
+  return {configure,validSeed,clamp,valid,get seedMax(){return limits.max_seed;},
+    get weightMax(){return limits.max_lora_weight;}};
+})();
+
+function studioSignal() {
+  const subscribers=new Set();
+  return {
+    subscribe(fn) { subscribers.add(fn); return ()=>subscribers.delete(fn); },
+    emit(value) {
+      for (const fn of subscribers) {
+        try { fn(value); }
+        catch (error) { console.error("Studio 视图同步失败",error); }
+      }
+    }
+  };
+}
+
+function writeClipboard(text) {
+  return navigator.clipboard.writeText(text);
+}
