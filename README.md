@@ -6,7 +6,7 @@
 
 用中英文搜索素材，点选标签组合提示词，再从图库复用参数，对比不同画风。
 
-[**下载 v0.1.1 正式版**][package]　·　[首次安装](#首次安装)　·　[从旧版升级](#从旧版升级)　·　[相关项目](#相关项目)　·　[致谢](#资料来源与致谢)　·　[版本记录](CHANGELOG.md)
+[**下载 v0.1.1 正式版**][package]　·　[首次安装](#首次安装)　·　[相关项目](#相关项目)　·　[致谢](#资料来源与致谢)　·　[版本记录](CHANGELOG.md)
 
 基于 [amarara69 / AnimaPromptStudio][upstream] 开发，多 LoRA 支持来自 [nregret / Comfyui-Anima-Tools][tools]。
 
@@ -141,34 +141,6 @@ py -3.12 -m pip download --only-binary=:all: --dest .\wheels -r .\src\PromptStud
 </details>
 
 两张截图均来自独立演示环境，点击可看大图。风景由本地 Anima 生成，卡片名称、LoRA 和统计数字用于演示。发布包不含模型、个人图库或第三方预览库。
-
-## 从旧版升级
-
-点顶栏版本号查看可用更新，也可以在 GitHub 核对[最新正式版](https://github.com/m4iii/AnimaStudio/releases/latest)。**只有点击「更新并重启」才会安装**。正式版只检查正式发布，日常提交不会触发升级。
-
-- **v0.1.1 及后续正式版** 支持在页面内更新。安装前会校验安装包、备份程序。正在生成或下载时会暂缓更新。
-- **v0.1.1 Beta** 可在页面选择 v0.1.1 正式版，安装后回到正式渠道。
-- **v0.1.0** 的页面只支持下载。首次升级需要按下面的步骤迁移一次。
-
-<details>
-<summary><strong>从 v0.1.0 迁移到 v0.1.1</strong></summary>
-
-关闭旧 Studio。按[首次安装](#首次安装)准备好两个 ZIP，保留原工作区。在新版 `Install.cmd` 所在目录打开 PowerShell，把 `..\MyStudio` 换成原工作区的路径，目录里应有 `PromptStudio` 和 `Runtime`。
-
-```powershell
-.\Install.cmd --upgrade ..\MyStudio --base ..\Upstream
-```
-
-迁移会保留配置、模型、作品、词表、工作流和 Python 环境。遇到本地程序改动时会停止，请另选新目录安装并手动合并定制内容。迁移成功后按原方式启动。
-
-</details>
-
-<details>
-<summary><strong>更新失败时，去哪里找备份和日志？</strong></summary>
-
-安装前会核对来源、版本、ZIP 大小和 SHA-256。启动检查失败时，更新程序会尝试恢复旧版。备份位于工作区的 `Backups`，日志路径为 `Backups/Studio-版本号-任务编号/install.log`。请保留 `Runtime/studio-update` 内的安装记录和上游文件。若上游版本或 Python 依赖有变，请按该版发布说明部署。
-
-</details>
 
 ## 相关项目
 
