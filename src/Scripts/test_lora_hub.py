@@ -309,9 +309,11 @@ def test_manager(tmp):
             assert client.put(upload,headers=headers,data=file.read_bytes()).json["filename"]==name
             assert digest(library/name)==sha and len(calls)==before
             print("Single/bulk history removal, active-job protection, retry, origin, hash and import passed")
-            wf={"27":{"inputs":{}}}
+            wf=json.loads((ROOT/"Workflows/custom.json").read_bytes())
             controls.bind_loras(wf,"custom",[dict(name=name,enabled=True,strength_model=.7)])
-            assert json.loads(wf["27"]["inputs"]["lora_list_json"])[0]["strength_model"]==.7
+            assert wf["27"]["class_type"]=="LoraLoaderModelOnly"
+            assert wf["27"]["inputs"]==dict(model=["23",0],lora_name=str(Path(name)),strength_model=.7)
+            assert wf["24"]["inputs"]["model"]==["27",0]
         finally:
             manager.pool.shutdown(wait=True)
     print("Anima filtering, exact matches, cache, cancel, digest, installation, reuse and workflow binding passed")

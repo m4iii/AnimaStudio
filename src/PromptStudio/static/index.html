@@ -1,0 +1,911 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Anima Prompt Studio</title>
+  <link rel="icon" href="/static/anima.svg">
+  <script src="/static/theme.js?v=4"></script>
+  <link rel="stylesheet" href="/static/workbench.css?v=160">
+  <link rel="stylesheet" href="/static/loras.css?v=15">
+  <link rel="stylesheet" href="/static/studio-release.css?v=4">
+</head>
+<body>
+  <svg class="symbol-bank" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" width="0" height="0">
+    <defs>
+      <g id="i-theme-system"><rect x="2.5" y="3.5" width="19" height="13.5" rx="2.3"/><path d="M12 17v3.5m-4.5 0h9"/></g>
+      <g id="i-theme-light"><circle cx="12" cy="12" r="4.1"/><path d="M12 1.8v2.3m0 15.8v2.3M1.8 12h2.3m15.8 0h2.3M4.8 4.8l1.6 1.6m11.2 11.2 1.6 1.6m-14.4 0 1.6-1.6M17.6 6.4l1.6-1.6"/></g>
+      <g id="i-theme-dark"><path d="M20.7 14.1A9 9 0 0 1 9.9 3.3a9 9 0 1 0 10.8 10.8Z"/></g>
+      <g id="i-sections"><path d="M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11"/></g>
+      <g id="i-top"><path d="M5 4h14M12 20V8m-6 6 6-6 6 6"/></g>
+      <g id="i-alert"><path d="M12 5v9m0 4.5v.5"/></g>
+      <g id="i-grid"><rect x="3" y="3" width="7.2" height="7.2" rx="1.4"/><rect x="13.8" y="3" width="7.2" height="7.2" rx="1.4"/><rect x="3" y="13.8" width="7.2" height="7.2" rx="1.4"/><rect x="13.8" y="13.8" width="7.2" height="7.2" rx="1.4"/></g>
+      <g id="i-images"><rect x="6" y="3" width="15.5" height="15" rx="2.4"/><circle cx="11" cy="7.9" r="1.45"/><path d="m6 15 3.5-3 2.5 2 5-5 4.5 4.5M2.5 7.5v11a3 3 0 0 0 3 3h11"/></g>
+      <g id="i-search"><circle cx="10.6" cy="10.6" r="7.25"/><path d="m16 16 5 5"/></g>
+      <g id="i-zoom-in"><use href="#i-search"/><path d="M7.6 10.6h6m-3-3v6"/></g>
+      <g id="i-zoom-out"><use href="#i-search"/><path d="M7.6 10.6h6"/></g>
+      <g id="i-key"><path d="M14 14a6 6 0 1 0-4-4l-7 7v4h4v-3h3v-2z"/><circle cx="16.5" cy="7.5" r="1"/></g>
+      <g id="i-trash"><path d="M3 6h18M9 6V3.5h6V6M5.5 6l1 14a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1l1-14M10 10v7m4-7v7"/></g>
+      <g id="i-more"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.4"/></g>
+      <g id="i-external"><path d="M14 4h6v6m0-6-10 10M10 5H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-5"/></g>
+      <g id="i-link"><path d="m9 15 6-6m-5 0 3.5-3.5a4 4 0 0 1 5.7 5.7L16 14m-2 1-3.5 3.5a4 4 0 0 1-5.7-5.7L8 10"/></g>
+      <g id="i-log"><rect x="3" y="4" width="18" height="16" rx="2.6"/><path d="m7 9 3 3-3 3m6 0h4"/></g>
+      <g id="i-refresh"><path d="M20.6 11a8.7 8.7 0 0 0-15-5L3 9m0-5v5h5m-4.6 4a8.7 8.7 0 0 0 15 5l2.6-3m0 5v-5h-5"/></g>
+      <g id="i-panel"><rect x="2.5" y="4" width="19" height="16" rx="2.5"/><path d="M14.6 4v16"/></g>
+      <g id="i-left"><path d="m14.5 6-6 6 6 6"/></g>
+      <g id="i-right"><path d="m9.5 6 6 6-6 6"/></g>
+      <g id="i-down"><path d="m6 9 6 6 6-6"/></g>
+      <g id="i-queue"><path d="M9 5.5H21M9 12H21M9 18.5H21"/><path stroke-width="2.75" d="M3.5 5.5H4M3.5 12H4M3.5 18.5H4"/></g>
+      <g id="i-plus"><path d="M5 12h14M12 5v14"/></g>
+      <g id="i-minus"><path d="M5 12h14"/></g>
+      <g id="i-save-image"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></g>
+      <g id="i-close"><path d="M6 6l12 12M6 18 18 6"/></g>
+      <g id="i-stop"><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor" stroke="none"/></g>
+      <g id="i-stop-after"><path d="M9 19H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v3"/><circle cx="16.5" cy="16.5" r="5.5"/><path d="M16.5 13.5v3l2 1"/></g>
+      <g id="i-check"><path d="m4.5 12.5 5 5 10-11"/></g>
+      <g id="i-heart"><path d="M20.2 5.8a5.35 5.35 0 0 0-7.6 0l-.6.6-.6-.6A5.37 5.37 0 0 0 3.8 13.4L12 21l8.2-7.6a5.37 5.37 0 0 0 0-7.6Z"/></g>
+      <g id="i-star"><path d="m12 2.6 2.9 6.05 6.68.89-4.85 4.68 1.14 6.61L12 17.68l-5.87 3.15 1.14-6.61-4.85-4.68 6.68-.89Z"/></g>
+      <g id="i-folder"><path d="M2.5 18.2V6a2 2 0 0 1 2-2h4.7l2.5 3h7.8a2 2 0 0 1 2 2v9.2a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2Z"/></g>
+      <g id="i-sort-down"><path d="M3 5h10M3 11h7M3 17h4M17 4v16m-4-4 4 4 4-4"/></g>
+      <g id="i-sort-up"><path d="M3 7h4M3 13h7M3 19h10M17 20V4m-4 4 4-4 4 4"/></g>
+      <g id="i-compare"><rect x="2.5" y="4" width="7.5" height="16" rx="1.5"/><rect x="14" y="4" width="7.5" height="16" rx="1.5"/></g>
+      <g id="i-expand"><path d="M9 4H4v5M15 4h5v5M4 15v5h5m6 0h5v-5"/></g>
+      <g id="i-compress"><path d="M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5"/></g>
+      <g id="i-turn-left"><rect x="4" y="11" width="10" height="10" rx="1.5"/><path d="M20.5 15V11a5 5 0 0 0-5-5H8m3.5-3.5L8 6l3.5 3.5"/></g>
+      <g id="i-mirror"><path d="M12 3v3m0 5v2m0 5v3M8.5 5v14H2L8.5 5Zm7 0v14H22L15.5 5Z"/></g>
+      <g id="i-swap"><path d="M3 8h17l-4-4m5 12H4l4 4"/></g>
+      <g id="i-pen"><path d="m15.6 4.3 4.1 4.1M3 21l5.8-1.6L20.6 7.6a2.9 2.9 0 1 0-4.1-4.1L4.6 15.4 3 21ZM14 20.4h7"/></g>
+      <g id="i-shuffle"><path d="M3 6h2.5c4.8 0 7 12 12 12H21m-3.5-3.5L21 18l-3.5 3.5M3 18h2.5c1.8 0 3.1-1.6 4.2-3.2M14 9.5C15.4 7 16.2 6 18 6h3m-3.5-3.5L21 6l-3.5 3.5"/></g>
+      <g id="i-copy"><rect x="8" y="8" width="12.5" height="13" rx="2"/><path d="M15.5 5V4.7c0-1-.8-1.7-1.8-1.7H5.2c-1 0-1.8.8-1.8 1.8v9c0 1 .8 1.8 1.8 1.8H5.6"/></g>
+      <g id="i-tags"><path d="M11.7 3.4 20.9 12.6a1.7 1.7 0 0 1 0 2.4L15 20.9a1.7 1.7 0 0 1-2.4 0L3.4 11.7V5.4a2 2 0 0 1 2-2H11.7Z"/><circle cx="8.3" cy="8.3" r="1.1"/></g>
+      <g id="i-layers"><path d="m12 3 10 5-10 5L2 8l10-5Zm-10 9.5 10 5 10-5M2 17l10 5 10-5"/></g>
+      <g id="i-dice"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M8 8h.1M16 8h.1M12 12h.1M8 16h.1M16 16h.1" stroke-width="2.8"/></g>
+      <g id="i-sparkle"><path d="M9.8 3.5C11 9.4 12.4 11 18.2 12.4 12.4 13.8 11 15.3 9.8 21.4 8.4 15.3 7.1 13.8 1.4 12.4 7.1 11 8.4 9.4 9.8 3.5Z" fill="currentColor" stroke-width="1.1"/><path d="M18.6 1.7v6.6m-3.3-3.4h6.6m-2.5 11.5v4m-2-2h4"/></g>
+      <g id="i-undo"><path d="M3.5 10a8.8 8.8 0 1 1 2.2 8m-2.2-14v6h6"/></g>
+      <g id="i-smallgrid"><path d="M4 4h.01M12 4h.01M20 4h.01M4 12h.01M12 12h.01M20 12h.01M4 20h.01M12 20h.01M20 20h.01" stroke-width="4.2"/></g>
+      <g id="i-remove"><path d="M3 6.5h18M9 6V3.5h6V6M5.5 7l1 13h11l1-13M10 11v5m4-5v5"/></g>
+      <g id="i-text"><path d="M4 6h16M4 12h11M4 18h8M18 14v7m-3.5-3.5h7"/></g>
+    </defs>
+  </svg>
+  <header class="mast">
+    <div class="brand" aria-label="Anima Prompt Studio">
+      <svg aria-hidden="true" viewBox="0 0 37 36"><path fill="#ed4b27" d="M1 33 15.1 4.8Q16 3 18 3h6L10 33ZM14.1 33 25.9 7.8l10.5 25.1H27L23.8 24H18Z"/></svg><span>Anima</span>
+      <button type="button" id="studioVersion" aria-haspopup="dialog" aria-controls="releasePanel" aria-expanded="false" title="检查更新">v0.1.1</button>
+    </div>
+    <nav aria-label="页面">
+      <button id="homeBtn" aria-current="page" title="浏览标签与创作"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-grid"/></svg>素材库</button>
+      <button id="galleryBtn" title="查看生成记录"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-images"/></svg>生成图库</button>
+      <button id="openLoras" title="管理本地 LoRA 和搜索 Civitai" aria-haspopup="dialog"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-layers"/></svg>LoRA<span id="hubCount" hidden></span></button>
+    </nav>
+    <div class="find">
+      <div class="searchBox" id="studioSearch" role="search" aria-label="全局搜索">
+        <label for="globalSearchInput" aria-label="全局搜索"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-search"/></svg></label>
+        <input id="globalSearchInput" type="search" aria-label="全局搜索" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="globalMatches" aria-keyshortcuts="/" placeholder="搜索素材、词库和 LoRA" autocomplete="off" enterkeyhint="search">
+        <kbd id="searchShortcut">/</kbd>
+        <button id="clearGlobalQuery" type="button" title="清空全局搜索" aria-label="清空全局搜索" hidden><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-close"/></svg></button>
+        <div id="globalResults" hidden>
+          <div id="globalMatches" role="listbox" aria-label="全局搜索建议"></div>
+        </div>
+      </div>
+      <div class="searchBox" id="historySearch" role="search" aria-label="图库搜索" hidden>
+        <label for="gallerySearchInput" aria-label="搜索生成图库"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-search"/></svg></label>
+        <div id="gallerySearchTags" role="group" aria-label="已选图库标签" hidden></div>
+        <input id="gallerySearchInput" type="search" aria-label="搜索生成图库" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="galleryMatches" aria-keyshortcuts="/" placeholder="搜索标签、提示词、Seed 或 LoRA" autocomplete="off" enterkeyhint="search">
+        <kbd>/</kbd>
+        <button id="clearGalleryQuery" type="button" title="清空图库搜索" aria-label="清空图库搜索" hidden><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-close"/></svg></button>
+        <div id="gallerySuggestions" hidden>
+          <div id="galleryMatches" role="listbox" aria-label="图库标签建议"></div>
+        </div>
+      </div>
+    </div>
+    <a id="studioGitHub" href="https://github.com/m4iii/AnimaStudio" target="_blank" rel="noopener noreferrer" aria-label="打开 AnimaStudio 的 GitHub 仓库" title="打开 GitHub 仓库">GitHub<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-external"/></svg></a>
+    <div class="utilities">
+      <span id="comfyStatus" class="status-pill">ComfyUI</span>
+      <span id="catalogSummary" class="sr" role="status">正在读取本地标签库…</span>
+      <button type="button" id="themeToggle" class="icon" aria-label="切换主题">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-theme-system"/></svg>
+      </button>
+      <button id="reloadDataBtn" class="icon" title="刷新素材库" aria-label="刷新素材库"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-refresh"/></svg></button>
+      <button id="refreshGalleryBtn" class="icon" title="刷新生成图库" aria-label="刷新生成图库" hidden><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-refresh"/></svg></button>
+      <button id="runLogBtn" class="icon" title="运行日志" aria-label="运行日志"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-log"/></svg></button>
+      <button id="focusGallery" class="icon" type="button" aria-controls="generator" aria-pressed="false" aria-label="收起创作面板" title="收起创作面板"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-panel"/></svg></button>
+    </div>
+  </header>
+
+  <main id="workspace">
+    <section id="galleryPage" class="hidden" aria-label="生成图库">
+      <header class="gallery-head">
+        <div id="galleryBrowse">
+          <div class="gallery-location">
+            <h1 id="galleryTitle">生成图库</h1>
+            <button id="galleryFolder" type="button" title="打开图库文件夹" aria-label="打开图库文件夹">
+              <svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-folder"/></svg>
+            </button>
+          </div>
+          <div class="segmented" id="galleryViews" role="group" aria-label="图库范围">
+            <button id="galleryAllBtn" type="button" aria-pressed="true" aria-controls="galleryGrid">全部</button>
+            <button id="favoritesBtn" type="button" aria-pressed="false" aria-controls="galleryGrid"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-heart"/></svg>收藏</button>
+          </div>
+          <span id="gallerySummary">正在读取生成记录…</span>
+          <button id="galleryTrash" class="quiet" type="button" aria-pressed="false" hidden>
+            <svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-trash"/></svg>旧回收区
+          </button>
+          <label class="zoom" title="调整图库缩略图大小">
+            <svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-smallgrid"/></svg>
+            <input id="galleryZoom" type="range" min="0" max="8" step="1" value="4" aria-label="图库缩略图大小" aria-controls="galleryGrid">
+            <svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-grid"/></svg>
+          </label>
+        </div>
+        <div id="gallerySelection" role="group" aria-label="选择范围" hidden>
+          <strong id="pickedCount" aria-live="polite">已选 0 件</strong>
+          <label class="checkbox"><input id="pickPage" type="checkbox"><span id="pickPageLabel">全选本时段</span></label>
+          <span class="pick-hint">按住 Shift 可连续选择</span>
+        </div>
+        <div id="galleryBulk" role="group" aria-label="批量操作" hidden>
+          <button id="favoritePicked" type="button"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-heart"/></svg><span>收藏所选</span></button>
+          <button id="downloadPicked" type="button" disabled><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-save-image"/></svg><span>下载所选</span></button>
+          <button id="copyPicked" type="button"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-copy"/></svg>复制提示词</button>
+          <button id="comparePicked" hidden type="button" title="并排比较选中的作品和参数"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><rect x="3" y="4" width="7" height="16" rx="1.5"/><rect x="14" y="4" width="7" height="16" rx="1.5"/></svg>对比</button>
+          <button id="restorePicked" type="button" hidden><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-undo"/></svg>恢复</button>
+          <button id="deletePicked" type="button" aria-haspopup="dialog" aria-keyshortcuts="Delete"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-trash"/></svg>删除</button>
+          <button id="clearPicked" type="button" aria-label="取消选择" aria-keyshortcuts="Escape"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-close"/></svg>取消</button>
+        </div>
+      </header>
+      <div class="browse-viewport">
+        <div id="galleryGrid" tabindex="0" aria-label="生成作品列表"></div>
+        <div class="browse-nav" role="group" aria-label="图库快速定位" hidden>
+          <button type="button" class="icon" title="回到顶部" aria-label="回到顶部" aria-controls="galleryGrid"><svg class="ic" aria-hidden="true"><use href="#i-top"/></svg></button>
+          <div class="browse-rail" role="scrollbar" tabindex="0" aria-orientation="vertical" aria-label="图库时间滚动条" aria-controls="galleryGrid" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <span class="browse-ticks" aria-hidden="true"></span>
+            <span class="browse-thumb" aria-hidden="true"></span>
+            <span class="browse-tip" aria-hidden="true" hidden><strong></strong><span></span></span>
+          </div>
+          <label class="browse-section" hidden>
+            <svg class="ic" aria-hidden="true"><use href="#i-sections"/></svg>
+            <select aria-label="跳至时间" aria-controls="galleryGrid" title="跳至时间"></select>
+          </label>
+        </div>
+      </div>
+      <div id="workMenu" class="action-menu" role="menu" aria-label="作品操作" hidden>
+        <button type="button" role="menuitem" tabindex="-1" id="workReuse"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-layers"/></svg>复用全部设置</button>
+        <button type="button" role="menuitem" tabindex="-1" id="workUse"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-tags"/></svg>仅用提示词</button>
+        <button type="button" role="menuitem" tabindex="-1" id="workSeed"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-dice"/></svg>复用 Seed</button>
+        <button type="button" role="menuitem" tabindex="-1" id="workCopy"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-copy"/></svg>复制提示词</button>
+        <div role="separator"></div>
+        <button type="button" role="menuitem" tabindex="-1" id="workTrash" aria-haspopup="dialog" aria-keyshortcuts="Delete"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-trash"/></svg>永久删除</button>
+      </div>
+    </section>
+
+    <section class="collection" aria-label="素材库">
+      <div class="catalog-head">
+        <div id="groupTabs" role="group" aria-label="素材分类"></div>
+        <div class="segmented" id="sampleModes" role="group" aria-label="画师预览模式">
+          <button data-mode="p1" title="预览初音系列">P1<span>初音</span></button>
+          <button data-mode="p2" title="查看画师作品参考，未收录的画师显示雨衣样图">P2<span>参考</span></button>
+          <button data-mode="both" title="并排对比两张预览"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-compare"/></svg>并排</button>
+        </div>
+      </div>
+      <div id="browserBody">
+        <div class="toolbar">
+          <div class="segmented" id="toolSources" role="group" aria-label="切换扩展词库" hidden></div>
+          <div id="actionModes" role="group" aria-label="切换素材视图" hidden>
+            <div class="segmented" id="actionSubjects" role="group" aria-label="动作分类" hidden>
+              <button type="button" data-action-view="action" aria-controls="tagGrid">动作姿势</button>
+              <button type="button" data-action-view="expression" aria-controls="tagGrid">面部表情</button>
+            </div>
+            <div class="segmented" id="catalogViews" role="group" aria-label="浏览内容" hidden>
+              <button type="button" data-catalog-view="cards" aria-controls="tagGrid">素材卡</button>
+              <button type="button" data-catalog-view="work-styles" aria-controls="tagGrid" hidden>作品</button>
+              <button type="button" data-catalog-view="words" aria-controls="tagGrid" title="按分类查看中英文词条和社区参考图">词条</button>
+            </div>
+          </div>
+          <div id="artistFilters" hidden>
+            <button id="onlyFavorites" aria-pressed="false" title="只看收藏"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-heart"/></svg>收藏<span id="favCount">0</span></button>
+            <label class="tool-select" id="starTool"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-star"/></svg>
+              <select id="ratingFilter" aria-label="按星级筛选">
+                <option value="">全部星级</option><option value="mine">我评过的</option><option value="unrated">使用推荐星级</option>
+                <option value="1">1 星及以上</option><option value="2">2 星及以上</option>
+                <option value="3">3 星及以上</option><option value="4">4 星及以上</option><option value="5">5 星</option>
+              </select><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-down"/></svg>
+            </label>
+            <label class="tool-select" id="groupTool"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-folder"/></svg>
+              <select id="collectionFilter" aria-label="我的分组" title="在画师详情中可添加分组"><option value="">所有分组</option></select><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-down"/></svg>
+            </label>
+          </div>
+          <button id="clearFiltersBtn" class="quiet" title="重置搜索、排序和筛选" hidden><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-undo"/></svg>重置</button>
+          <div id="sortControl" role="group" aria-label="素材排序" hidden>
+            <button type="button" id="sortBy" aria-haspopup="menu" aria-controls="sortMenu" aria-expanded="false">
+              <span id="sortLabel"></span><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-down"/></svg>
+            </button>
+            <button type="button" id="sortDirection" aria-controls="tagGrid" hidden></button>
+            <div id="sortMenu" role="menu" aria-label="排序设置" hidden></div>
+          </div>
+          <div class="searchBox module-search" id="catalogSearch">
+            <label for="searchInput" aria-label="在当前分类中搜索"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-search"/></svg></label>
+            <input id="searchInput" type="search" role="combobox" aria-label="在当前分类中搜索" aria-controls="searchChoices" aria-expanded="false" aria-autocomplete="list" placeholder="在画风中搜索" autocomplete="off" enterkeyhint="search">
+            <button id="clearQuery" type="button" title="清空当前搜索，保留筛选" aria-label="清空当前搜索" hidden><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-close"/></svg></button>
+            <div id="searchChoices" role="listbox" aria-label="当前分类的搜索建议" hidden></div>
+          </div>
+        </div>
+        <aside id="facetSidebar" aria-label="分类筛选" hidden>
+          <div class="filter-head">
+            <strong>筛选条件</strong>
+            <button type="button" id="resetFacets" class="quiet" title="重置本页搜索、排序和筛选" hidden>重置</button>
+          </div>
+          <div id="facetLookup" hidden>
+            <input type="search" class="facet-search" id="filterSearch" aria-label="搜索分类或选项，支持中文和英文" placeholder="搜索分类或选项" autocomplete="off">
+          </div>
+          <div id="facetFilters"></div>
+        </aside>
+      </div>
+      <div class="browse-viewport">
+        <div id="tagGrid" tabindex="0" aria-label="预览列表"></div>
+        <div class="browse-nav" role="group" aria-label="快速定位" hidden>
+          <button type="button" class="icon" title="回到顶部" aria-label="回到顶部" aria-controls="tagGrid"><svg class="ic" aria-hidden="true"><use href="#i-top"/></svg></button>
+          <div class="browse-rail" role="scrollbar" tabindex="0" aria-orientation="vertical" aria-label="预览列表滚动条" aria-controls="tagGrid" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <span class="browse-ticks" aria-hidden="true"></span>
+            <span class="browse-thumb" aria-hidden="true"></span>
+            <span class="browse-tip" aria-hidden="true" hidden><strong></strong><span></span></span>
+          </div>
+          <label class="browse-section" hidden>
+            <svg class="ic" aria-hidden="true"><use href="#i-sections"/></svg>
+            <select aria-label="跳至分类" aria-controls="tagGrid" title="跳至分类"></select>
+          </label>
+        </div>
+      </div>
+      <footer class="catalog-foot">
+        <span id="totalItems"></span>
+        <span id="pageInfo" class="sr" aria-live="polite"></span>
+        <label class="zoom" title="调整预览尺寸"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-smallgrid"/></svg><input id="zoom" type="range" min="0" max="8" step="1" value="3" aria-label="预览尺寸"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-grid"/></svg></label>
+      </footer>
+    </section>
+    <section id="searchPage" aria-label="全局搜索结果" hidden>
+      <div class="search-heading">
+        <button id="searchBack" type="button" class="quiet"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-left"/></svg><span>返回素材库</span></button>
+        <h1 id="searchTitle"></h1>
+        <span id="searchStatus" role="status"></span>
+      </div>
+      <div id="searchCategories" role="group" aria-label="按分类筛选搜索结果"></div>
+      <div id="searchKinds" class="segmented" role="group" aria-label="搜索结果类型"></div>
+      <div id="searchLibraries" class="segmented" role="group" aria-label="按词库筛选搜索结果" hidden></div>
+      <div class="browse-viewport">
+        <div id="globalGrid" tabindex="0" aria-label="搜索结果卡片"></div>
+        <div class="browse-nav" role="group" aria-label="快速定位" hidden>
+          <button type="button" class="icon" title="回到顶部" aria-label="回到顶部" aria-controls="globalGrid"><svg class="ic" aria-hidden="true"><use href="#i-top"/></svg></button>
+          <div class="browse-rail" role="scrollbar" tabindex="0" aria-orientation="vertical" aria-label="搜索结果卡片滚动条" aria-controls="globalGrid" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <span class="browse-ticks" aria-hidden="true"></span>
+            <span class="browse-thumb" aria-hidden="true"></span>
+            <span class="browse-tip" aria-hidden="true" hidden><strong></strong><span></span></span>
+          </div>
+          <label class="browse-section" hidden>
+            <svg class="ic" aria-hidden="true"><use href="#i-sections"/></svg>
+            <select aria-label="跳至分类" aria-controls="globalGrid" title="跳至分类"></select>
+          </label>
+        </div>
+      </div>
+      <footer class="catalog-foot">
+        <span id="searchTotal"></span>
+        <span id="searchPageInfo" class="sr" aria-live="polite"></span>
+        <label class="zoom" title="调整预览尺寸"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-smallgrid"/></svg><input id="searchZoom" type="range" min="0" max="8" step="1" value="3" aria-label="搜索结果预览尺寸"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-grid"/></svg></label>
+      </footer>
+    </section>
+    <button id="mobileEdit" class="primary" aria-controls="generator"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-pen"/></svg>编辑提示词<span id="mobileCount"></span></button>
+    <div id="scrim" hidden></div>
+
+    <aside id="generator" aria-label="创作面板">
+      <div class="editor-head">
+        <h1>创作面板</h1>
+        <div class="segmented" role="group" aria-label="生成模式">
+          <button id="selectedModeBtn" aria-pressed="true" title="使用自己选择的标签"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-pen"/></svg>手动</button>
+          <button id="randomModeBtn" aria-pressed="false" title="按筛选条件随机组合"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-shuffle"/></svg>随机</button>
+        </div>
+        <button class="icon" id="mobileClose" aria-label="关闭创作面板"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-close"/></svg></button>
+      </div>
+      <div class="editor-scroll">
+        <div id="selection">
+          <div id="tagActions">
+            <button type="button" class="quiet" id="agentUndo" title="撤销上一次工作区同步" hidden>撤销</button>
+            <button id="clearTagsBtn" class="icon" type="button" aria-label="清空标签" title="清空标签">
+              <svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-trash"/></svg>
+            </button>
+            <div id="pinActions">
+              <button type="button" id="selectAllFixedBtn" class="quiet">全选</button>
+              <button type="button" id="clearFixedBtn" class="quiet">取消固定</button>
+            </div>
+          </div>
+          <details class="prompt-section" id="tagPanel" open>
+            <summary>
+              <span class="fold-label" id="selectedTitle">已选标签 <span class="fold-count" id="selectedCount">0</span></span>
+              <span class="fold-label" id="randomPinsTitle">固定标签 <span class="fold-count" id="fixedCount"></span></span>
+              <svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-down"/></svg>
+            </summary>
+            <div id="fixedTagsList" role="group" aria-labelledby="randomPinsTitle"></div>
+
+            <div id="selectedChips"></div>
+            <div id="selectedResize" role="separator" aria-orientation="horizontal" aria-controls="selectedChips"
+                 aria-label="调整已选标签高度" title="上下拖动调整高度，双击恢复默认。也可以用方向键调整，按 Enter 恢复。"
+                 tabindex="0" hidden></div>
+            <div id="artistString" hidden>
+              <div class="line"><span id="artistStringLabel">画师串</span>
+                <button id="cancelArtistEdit" type="button" class="quiet" hidden>取消</button>
+                <button id="editArtistString" type="button" class="quiet" aria-expanded="false" aria-controls="artistStringText">编辑</button>
+                <button id="copyArtistString" type="button" class="quiet" title="只复制画师串"><svg viewBox="0 0 24 24" class="ic" aria-hidden="true"><use href="#i-copy"/></svg>复制画师串</button>
+              </div>
+              <div id="artistTokens" role="list" aria-labelledby="artistStringLabel"></div>
+              <textarea id="artistStringText" hidden rows="2" aria-label="编辑画师串，逗号分隔，按回车完成" placeholder="@画师名, @画师名" spellcheck="false"></textarea>
+            </div>
+          </details>
+        </div>
+        <details class="prompt-section" id="outfitPanel">
+          <summary>分类搭配<svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-down"/></svg></summary>
+          <div id="outfitTabs" class="segmented" role="group" aria-label="搭配分类"></div>
+          <div id="outfitRows"></div>
+          <details id="outfitOther" hidden>
+            <summary><span class="fold-label">未分类 <span class="fold-count" id="outfitOtherCount"></span></span><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-down"/></svg></summary>
+            <div class="outfit-items" id="outfitOtherItems"></div>
+          </details>
+          <p id="outfitHint"></p>
+        </details>
+        <div id="selectedModePanel">
+          <details class="prompt-section" id="extraEdit" open>
+            <summary>补充描述<svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-down"/></svg></summary>
+            <textarea id="extraDirectionInput" aria-label="补充描述" rows="3" placeholder="描述画面、光线或氛围…"></textarea>
+          </details>
+          <details class="prompt-section" id="finalEdit" open>
+            <summary>最终提示词<svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-down"/></svg></summary>
+            <textarea id="finalPromptInput" aria-label="最终提示词" aria-describedby="finalStatus" rows="4" spellcheck="false"></textarea>
+            <span id="finalStatus" hidden>自动组合</span>
+            <details id="prefixEdit" class="prompt-reference">
+              <summary>提示词前缀<svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-down"/></svg></summary>
+              <textarea id="rawPrefixInput" aria-label="提示词前缀" rows="3"></textarea>
+              <button type="button" id="resetPrefixBtn" class="quiet">恢复默认前缀</button>
+            </details>
+          </details>
+          <label hidden><input id="useLlmInput" type="checkbox" disabled>使用语言模型</label>
+        </div>
+        <div id="randomModePanel" class="hidden">
+          <section class="mix-group" aria-labelledby="randomGroupsTitle">
+            <div class="line">
+              <h2 id="randomGroupsTitle">每张随机搭配</h2>
+              <button type="button" id="mixExpand" class="quiet" aria-label="展开数量设置" aria-expanded="false" aria-controls="randomGroups" hidden><svg viewBox="0 0 24 24" class="ic" aria-hidden="true"><use href="#i-down"/></svg></button>
+            </div>
+            <div id="mixSwitches" role="group" aria-labelledby="randomGroupsTitle">
+              <button type="button" aria-pressed="false" data-mix-enabled="artist" aria-controls="row-artist"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-check"/></svg><span>画师</span></button>
+              <button type="button" aria-pressed="false" data-mix-enabled="character" aria-controls="row-character"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-check"/></svg><span>角色</span></button>
+              <button type="button" aria-pressed="false" data-mix-enabled="clothing" aria-controls="row-clothing"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-check"/></svg><span>服装</span></button>
+              <button type="button" aria-pressed="false" data-mix-enabled="scene" aria-controls="row-scene"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-check"/></svg><span>场景</span></button>
+              <button type="button" aria-pressed="false" data-mix-enabled="action" aria-controls="row-action"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-check"/></svg><span>动作</span></button>
+            </div>
+            <div id="randomGroups" role="group" aria-label="每张追加数量" hidden>
+              <div id="row-artist" class="mix-item mix-row" data-kind="artist" hidden>
+                <label for="mix-artist">追加画师</label>
+                <div class="mix-quantity">
+                  <button type="button" data-delta="-1" aria-label="减少画师数量"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-minus"/></svg></button>
+                  <input id="mix-artist" type="number" min="1" max="10" value="1" data-random-count="artist" aria-label="每张追加画师数量" inputmode="numeric" autocomplete="off">
+                  <button type="button" data-delta="1" aria-label="增加画师数量"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-plus"/></svg></button>
+                </div>
+              </div>
+              <div id="row-character" class="mix-item mix-row" data-kind="character" hidden>
+                <label for="mix-character">追加角色</label>
+                <div class="mix-quantity">
+                  <button type="button" data-delta="-1" aria-label="减少角色数量"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-minus"/></svg></button>
+                  <input id="mix-character" type="number" min="1" max="4" value="1" data-random-count="character" aria-label="每张追加角色数量" inputmode="numeric" autocomplete="off">
+                  <button type="button" data-delta="1" aria-label="增加角色数量"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-plus"/></svg></button>
+                </div>
+              </div>
+              <div id="row-clothing" class="mix-item mix-options" data-kind="clothing" hidden>
+                <div class="mix-row">
+                  <button class="mix-fold" type="button" aria-expanded="false" aria-controls="clothingDetails">服装部位<svg viewBox="0 0 24 24" aria-hidden="true" class="ic"><use href="#i-down"/></svg></button>
+                  <div class="mix-quantity">
+                    <button type="button" data-delta="-1" aria-label="减少服装数量"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-minus"/></svg></button>
+                    <input id="mix-clothing" type="number" min="1" max="6" value="6" data-random-count="clothing" aria-label="服装部位数量" inputmode="numeric" autocomplete="off">
+                    <button type="button" data-delta="1" aria-label="增加服装数量"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-plus"/></svg></button>
+                  </div>
+                </div>
+                <div id="clothingDetails" class="mix-detail" hidden>
+                  <div class="mix-parts" role="group" aria-label="服装部位"><button type="button" data-part="head" aria-pressed="false">头饰</button><button type="button" data-part="top" aria-pressed="false">上装</button><button type="button" data-part="bottom" aria-pressed="false">下装</button><button type="button" data-part="accent" aria-pressed="false">配饰</button><button type="button" data-part="legs" aria-pressed="false">腿袜</button><button type="button" data-part="feet" aria-pressed="false">鞋履</button></div>
+                  <div class="wear-options">
+                    <label class="wear-select"><span>衣着</span><select id="wearStyle" aria-label="衣着"><option value="mix">混搭</option><option value="separates">分件</option><option value="dress">连衣装</option><option value="maid">女仆装</option><option value="none">不穿</option></select><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-down"/></svg></label>
+                    <label class="wear-select"><span>腿袜</span><select id="wearLegs" aria-label="腿袜"><option value="auto">随机</option><option value="white">白丝</option><option value="black">黑丝</option><option value="short">短袜</option><option value="bare">光腿</option></select><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-down"/></svg></label>
+                    <label class="wear-select"><span>鞋履</span><select id="wearFeet" aria-label="鞋履"><option value="auto">随机</option><option value="shoes">穿鞋</option><option value="off">不穿鞋</option><option value="barefoot">光脚</option></select><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-down"/></svg></label>
+                  </div>
+                  <p class="mix-caption" id="wearHint"></p>
+                </div>
+              </div>
+              <div id="row-scene" class="mix-item mix-row" data-kind="scene" hidden>
+                <label for="mix-scene">追加场景</label>
+                <div class="mix-quantity">
+                  <button type="button" data-delta="-1" aria-label="减少场景数量"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-minus"/></svg></button>
+                  <input id="mix-scene" type="number" min="1" max="3" value="1" data-random-count="scene" aria-label="每张追加场景数量" inputmode="numeric" autocomplete="off">
+                  <button type="button" data-delta="1" aria-label="增加场景数量"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-plus"/></svg></button>
+                </div>
+              </div>
+              <div id="row-action" class="mix-item mix-options" data-kind="action" hidden>
+                <div class="mix-row">
+                  <button class="mix-fold" type="button" aria-expanded="false" aria-controls="actionDetails">动作范围<svg viewBox="0 0 24 24" aria-hidden="true" class="ic"><use href="#i-down"/></svg></button>
+                  <div class="mix-quantity">
+                    <button type="button" data-delta="-1" aria-label="减少动作数量"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-minus"/></svg></button>
+                    <input id="mix-action" type="number" min="1" max="3" value="2" data-random-count="action" aria-label="动作范围数量" inputmode="numeric" autocomplete="off">
+                    <button type="button" data-delta="1" aria-label="增加动作数量"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-plus"/></svg></button>
+                  </div>
+                </div>
+                <div id="actionDetails" class="mix-detail" hidden>
+                  <div class="mix-parts" role="group" aria-label="动作范围"><button type="button" data-part="upper" aria-pressed="false">上半身</button><button type="button" data-part="lower" aria-pressed="false">下半身</button><button type="button" data-part="whole" aria-pressed="false">整体</button></div>
+                  <p class="mix-caption">每类抽一个动作，冲突时换选或跳过。</p>
+                </div>
+              </div>
+            </div>
+            <p id="randomFilterHint" class="mix-caption"></p>
+          </section>
+          <section class="mix-group" aria-labelledby="randomLengthTitle">
+            <div class="line"><h2 id="randomLengthTitle">搭配方案</h2><span id="randomUsage" class="mix-caption"></span></div>
+            <div id="randomLength" role="group" aria-labelledby="randomLengthTitle" class="segmented">
+              <button type="button" data-limit="32" aria-pressed="false" title="上限 32 项，画师 1 位，服装 4 个部位，动作 1 类">精简 <span>32</span></button>
+              <button type="button" data-limit="48" aria-pressed="true" title="上限 48 项，画师 2 位，服装 6 个部位，动作 2 类">均衡 <span>48</span></button>
+              <button type="button" data-limit="72" aria-pressed="false" title="上限 72 项，画师 3 位，服装 6 个部位，动作 3 类">丰富 <span>72</span></button>
+              <button type="button" data-limit="custom" aria-pressed="false" aria-controls="mixLimitRow" title="调整数量、部位和正向词条上限">自定义</button>
+            </div>
+            <label id="mixLimitRow" hidden class="mix-caption">正向词条上限<input id="mixLimit" type="number" min="8" max="120" value="48" inputmode="numeric" aria-label="正向词条上限"></label>
+          </section>
+          <label hidden><input id="randomUseLlmInput" type="checkbox" disabled>使用语言模型</label>
+          <details class="prompt-section" id="randomExtraEdit">
+            <summary>补充描述<svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-down"/></svg></summary>
+            <textarea id="randomExtraInput" rows="2" aria-label="随机生成补充描述" placeholder="每张图片共用的描述…"></textarea>
+          </details>
+          <div class="mix-group">
+            <button type="button" id="previewRandomBtn" aria-controls="randomPreview" title="只预览提示词，不运行 ComfyUI">
+              <svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-dice"/></svg><span>试搭一组</span>
+            </button>
+            <div id="randomPreview" hidden>
+              <div id="mixTags" role="region" aria-label="试搭结果" tabindex="0"></div>
+              <button type="button" id="copyMixPrompt" class="quiet" title="复制首张的最终正向提示词" disabled>
+                <svg viewBox="0 0 24 24" class="ic" aria-hidden="true"><use href="#i-copy"/></svg>复制提示词
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <details class="prompt-section" id="negativeEdit">
+          <summary>负向提示词<svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-down"/></svg></summary>
+          <button type="button" id="resetNegative" class="quiet" aria-controls="negativePromptInput" aria-label="恢复工作流默认值" disabled>恢复工作流默认值</button>
+          <textarea id="negativePromptInput" rows="3" aria-label="负向提示词" aria-describedby="negativeStatus outfitNegative" spellcheck="false"></textarea>
+          <button type="button" id="excludeMale" aria-pressed="false" aria-controls="negativePromptInput">
+            <svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-check"/></svg>排除男性
+          </button>
+          <p id="outfitNegative" hidden></p>
+          <span id="negativeStatus" hidden>工作流默认</span>
+        </details>
+
+        <details id="settings" open>
+          <summary>生成设置<svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-down"/></svg></summary>
+          <label class="box-select"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-layers"/></svg><select id="workflowSelect" aria-label="工作流"></select><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-down"/></svg></label>
+          <div id="loraPanel" hidden>
+            <div class="line"><h2>多 LoRA</h2><button type="button" id="scanLoras" class="quiet"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-refresh"/></svg>刷新</button></div>
+            <div id="loraRows"></div>
+            <div class="lora-tools">
+              <label class="box-select"><select id="loraChoice" aria-label="选择本地 LoRA"></select><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-down"/></svg></label>
+              <button type="button" id="addLora"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-plus"/></svg>添加</button>
+            </div>
+            <p id="loraMessage" class="hint" role="status"></p>
+          </div>
+          <div class="numbers size">
+            <label>宽度<input id="imageWidthInput" type="number" min="64" max="4096" step="64" value="1024"></label>
+            <label>高度<input id="imageHeightInput" type="number" min="64" max="4096" step="64" value="1536"></label>
+            <label>步数<input id="stepsInput" type="number" min="1" max="150" step="1" value="10"></label>
+            <label>CFG<input id="cfgInput" type="number" min="0" max="30" step="0.1" value="1"></label>
+          </div>
+          <div class="seed">
+            <label class="checkbox"><input id="lockSeed" type="checkbox">固定 Seed</label>
+            <div class="seed-input"><input id="seedValue" type="text" inputmode="numeric" autocomplete="off" maxlength="20" placeholder="每次随机" aria-label="种子值">
+              <button type="button" id="rollSeed" class="icon" aria-label="生成新种子并锁定" title="生成新种子并锁定"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-dice"/></svg></button>
+            </div>
+          </div>
+        </details>
+      <div class="generate">
+        <section id="runQueue" aria-label="生成队列" hidden>
+          <div class="queue-head">
+            <div class="queue-state">
+              <svg aria-hidden="true" class="ic queue-spinner" viewBox="0 0 24 24"><use href="#i-sparkle"/></svg>
+              <span class="queue-timing">
+                <strong id="queuePhase"></strong>
+                <time id="queueClock"></time>
+              </span>
+            </div>
+            <div id="queueSelection" role="group" aria-label="选中任务操作" hidden>
+              <button type="button" id="queueRemoveSelected" aria-label="移除所选任务" aria-keyshortcuts="Delete">
+                <svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-trash"/></svg>
+              </button>
+              <button type="button" id="queueClearSelection" aria-label="取消选择" aria-keyshortcuts="Escape">
+                <svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-close"/></svg>
+              </button>
+            </div>
+            <button type="button" id="queueToggle" aria-expanded="false" aria-controls="queueDetails" aria-labelledby="queueStatusText">
+              <span id="queueStatusText" class="sr" role="status" aria-atomic="true">当前任务详情</span>
+              <span id="queueIndicator" aria-hidden="true" data-hint>
+                <span id="queueSummary" hidden>
+                  <svg class="ic queue-list" viewBox="0 0 24 24"><use href="#i-queue"/></svg>
+                  <span id="queueSelectedCount" hidden></span>
+                  <span class="queue-slash">/</span>
+                  <span id="queueCount"></span>
+                </span>
+                <svg class="ic queue-caret" viewBox="0 0 24 24"><use href="#i-down"/></svg>
+              </span>
+            </button>
+          </div>
+          <progress id="queueProgress" aria-label="当前批次进度" max="1" hidden></progress>
+          <div id="queueDetails" hidden>
+            <div class="queue-current">
+              <div id="queueCurrent"></div>
+              <button type="button" id="queueRemaining" class="stop-remaining" data-hint aria-label="本张完成后停止当前任务" hidden>
+                <svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-stop-after"/></svg>
+              </button>
+              <button type="button" id="queueCurrentStop" class="stop-current" data-hint aria-label="终止当前任务">
+                <svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-stop"/></svg>
+              </button>
+            </div>
+            <ol id="queueWaiting" aria-label="等待中的任务" aria-description="单击查看任务，Ctrl 点选多项，Shift 连选，Delete 移除所选任务，Esc 取消选择。" tabindex="-1"></ol>
+          </div>
+        </section>
+        <div id="manualActions">
+          <div class="task-line"><div id="generationStatus" class="generation-status hidden" role="status"></div></div>
+          <p class="hint" id="fixedRepeatHint" hidden>已固定 Seed，多次生成可能得到相同图片。</p>
+          <div class="manual-options">
+            <div class="manual-toolbar">
+              <div id="manualCount" class="run-count" hidden>
+                <label for="manualCountInput"><span>生成</span>张数</label>
+                <div class="count-stepper">
+                  <button id="lessRuns" type="button" aria-label="减少生成张数"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-minus"/></svg></button>
+                  <input id="manualCountInput" type="number" aria-label="生成张数" inputmode="numeric" min="1" max="100" step="1" value="1" autocomplete="off">
+                  <button id="moreRuns" type="button" aria-label="增加生成张数"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-plus"/></svg></button>
+                </div>
+              </div>
+              <label class="checkbox"><input id="submitComfyInput" type="checkbox" checked>提交到 ComfyUI</label>
+            </div>
+            <button id="generateBtn" class="primary" aria-keyshortcuts="Control+Enter"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-sparkle"/></svg><span>生成图片</span></button>
+          </div>
+        </div>
+        <div id="randomActions" hidden>
+          <div class="task-line"><div id="randomStatus" class="generation-status hidden" role="status"></div></div>
+          <div class="random-options">
+            <div class="random-toolbar">
+              <div id="randomCount" class="run-count">
+                <label for="batchCountInput"><span>生成</span>张数</label>
+                <div class="count-stepper">
+                  <button id="lessImages" type="button" aria-label="减少生成张数"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-minus"/></svg></button>
+                  <input id="batchCountInput" type="number" aria-label="生成张数" inputmode="numeric" min="1" step="1" value="2" autocomplete="off">
+                  <button id="moreImages" type="button" aria-label="增加生成张数"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-plus"/></svg></button>
+                </div>
+              </div>
+              <label class="checkbox"><input id="randomSubmitComfyInput" type="checkbox" checked>提交到 ComfyUI</label>
+            </div>
+            <button id="runRandomBtn" class="primary" aria-keyshortcuts="Control+Enter"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-sparkle"/></svg><span>生成图片</span></button>
+          </div>
+        </div>
+      </div>
+        <details id="recent" hidden>
+          <summary><span class="fold-label">本次结果 <span class="fold-count" id="resultCount"></span></span><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-down"/></svg></summary>
+          <div id="resultsArea"></div>
+        </details>
+      </div>
+    </aside>
+  </main>
+
+  <dialog id="outfitPicker" class="dialog-frame" aria-labelledby="outfitPickerTitle">
+    <header class="dialog-head">
+      <h2 id="outfitPickerTitle"></h2>
+      <span id="outfitSize"></span>
+      <button type="button" id="outfitPickerClose" class="icon dialog-close" aria-label="关闭搭配窗口" aria-keyshortcuts="Escape"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-close"/></svg></button>
+    </header>
+    <div class="outfit-toolbar">
+      <div id="outfitKinds" class="segmented" role="group" aria-label="素材类型" hidden>
+        <button type="button" id="outfitWords">词条</button>
+        <button type="button" id="outfitCards">素材卡</button>
+      </div>
+      <div id="outfitOptions" class="segmented" hidden>
+        <button type="button" id="outfitDefault">不指定</button>
+        <button type="button" id="outfitExclude" aria-expanded="false" aria-controls="outfitConfirm"></button>
+        <div id="outfitConfirm" class="studio-confirm" role="group" aria-labelledby="outfitConfirmText" hidden>
+          <div class="dialog-head confirm-head">
+            <strong id="outfitConfirmText"></strong>
+            <button type="button" class="icon dialog-close" id="outfitConfirmClose" aria-label="取消排除" aria-keyshortcuts="Escape"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-close"/></svg></button>
+          </div>
+          <span class="confirm-summary">已选标签会保留，随时可恢复。</span>
+          <div class="dialog-actions confirm-actions">
+            <button type="button" id="outfitCancel" class="confirm-cancel" aria-keyshortcuts="Escape">取消</button>
+            <button type="button" id="outfitAccept" class="primary" aria-keyshortcuts="Enter">排除</button>
+          </div>
+        </div>
+      </div>
+      <label class="outfit-search"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-search"/></svg>
+        <input id="outfitQuery" type="search" placeholder="搜索名称或提示词" aria-label="搜索当前分类的中英文词条和素材卡" autocomplete="off" spellcheck="false">
+      </label>
+    </div>
+    <div class="outfit-browser">
+      <nav id="outfitCategories" aria-label="搭配分类筛选" hidden></nav>
+      <div class="browse-viewport">
+        <div id="outfitResults" tabindex="0" aria-label="搭配素材"></div>
+        <div class="browse-nav" role="group" aria-label="搭配快速定位" hidden>
+          <button type="button" class="icon" title="回到顶部" aria-label="回到顶部" aria-controls="outfitResults"><svg class="ic" aria-hidden="true"><use href="#i-top"/></svg></button>
+          <div class="browse-rail" role="scrollbar" tabindex="0" aria-orientation="vertical" aria-label="搭配分类滚动条" aria-controls="outfitResults" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <span class="browse-ticks" aria-hidden="true"></span>
+            <span class="browse-thumb" aria-hidden="true"></span>
+            <span class="browse-tip" aria-hidden="true" hidden><strong></strong><span></span></span>
+          </div>
+          <label class="browse-section" hidden>
+            <svg class="ic" aria-hidden="true"><use href="#i-sections"/></svg>
+            <select aria-label="跳至分类" aria-controls="outfitResults" title="跳至分类"></select>
+          </label>
+        </div>
+      </div>
+    </div>
+    <button type="button" id="outfitRetry" class="quiet" hidden></button>
+    <footer class="dialog-footer dialog-actions">
+      <div id="outfitPicked" class="outfit-items"></div>
+      <button id="outfitDone" type="button" class="primary" aria-keyshortcuts="Control+Enter">完成</button>
+    </footer>
+  </dialog>
+  <dialog id="imagePreview" aria-label="图片预览">
+    <div id="previewPane">
+      <div class="preview-bar">
+        <div class="preview-current">
+          <span id="previewPosition" aria-live="polite"></span>
+          <button id="previewFavorite" type="button" aria-label="收藏作品" aria-pressed="false" hidden><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-heart"/></svg></button>
+        </div>
+        <span id="previewFilename"></span>
+        <span id="previewDimensions"></span>
+        <div class="preview-zoom" role="group" aria-label="图片缩放">
+          <button type="button" id="previewZoomOut" aria-label="缩小" aria-keyshortcuts="-"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-zoom-out"/></svg></button>
+          <button type="button" id="previewFit" title="适应窗口并居中" aria-label="适应窗口并居中">100%</button>
+          <button type="button" id="previewZoomIn" aria-label="放大" aria-description="放大 · Ctrl + 滚轮缩放" aria-keyshortcuts="+"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-zoom-in"/></svg></button>
+        </div>
+        <button type="button" id="previewScale" aria-label="查看原始尺寸" aria-pressed="false" aria-keyshortcuts="1">1:1</button>
+        <div class="preview-tools" role="group" aria-label="预览方向">
+          <button type="button" id="previewLeft" aria-label="向左旋转 90 度" aria-keyshortcuts="Shift+R"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-turn-left"/></svg></button>
+          <button type="button" id="previewRight" aria-label="向右旋转 90 度" aria-keyshortcuts="R"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-turn-left"/></svg></button>
+          <button type="button" id="previewMirror" aria-label="水平翻转" aria-pressed="false" aria-keyshortcuts="H"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-mirror"/></svg></button>
+          <button type="button" id="previewReset" aria-label="还原预览" aria-keyshortcuts="0"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-refresh"/></svg></button>
+        </div>
+        <button type="button" id="previewDetailsToggle" aria-label="生成详情" aria-expanded="false" aria-controls="previewDetails" aria-keyshortcuts="I" hidden><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-panel"/></svg><span>详情</span></button>
+        <button type="button" id="previewFullscreen" aria-label="全屏" aria-pressed="false" aria-keyshortcuts="F"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-expand"/></svg></button>
+        <button class="dialog-close" type="button" id="previewClose" aria-label="关闭预览" autofocus aria-keyshortcuts="Escape"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-close"/></svg></button>
+      </div>
+      <div id="previewSurface" role="group" aria-label="图片预览"></div>
+      <button type="button" id="previewPrevious" aria-label="上一张" aria-keyshortcuts="ArrowLeft"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-left"/></svg></button>
+      <button type="button" id="previewNext" aria-label="下一张" aria-keyshortcuts="ArrowRight"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-right"/></svg></button>
+      <aside id="previewDetails" aria-label="生成详情" tabindex="0" hidden>
+        <section class="preview-overview">
+          <header><h2>生成信息</h2><time id="previewDate"></time></header>
+          <dl id="previewMetrics"></dl>
+          <dl id="previewFacts" class="preview-fields"></dl>
+        </section>
+        <section id="previewWords" hidden>
+          <div class="preview-word-modes" role="group" aria-label="提示词显示方式">
+            <button type="button" id="previewTagsTab" aria-controls="previewTags" aria-pressed="true">标签 <span id="previewTagCount"></span></button>
+            <button type="button" id="previewTextTab" aria-controls="previewText" aria-pressed="false">提示词原文</button>
+          </div>
+          <div id="previewTags"></div>
+          <div id="previewText" hidden></div>
+        </section>
+        <section id="previewLoras" hidden>
+          <h3>LoRA</h3>
+          <ul></ul>
+        </section>
+        <section id="previewSettings" hidden>
+          <h3>工作流与采样</h3>
+          <dl class="preview-fields"></dl>
+        </section>
+      </aside>
+      <div class="preview-actions" role="group" aria-label="当前图片操作">
+        <button type="button" id="previewReuse" aria-keyshortcuts="A" aria-description="复用提示词、工作流、LoRA、Seed 和采样设置" aria-label="复用全部设置"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-layers"/></svg><span>复用全部设置</span></button>
+        <button type="button" id="previewUse" aria-keyshortcuts="P" aria-description="仅使用标签和提示词" aria-label="仅用提示词"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-tags"/></svg><span>仅用提示词</span></button>
+        <button type="button" id="previewSeed" aria-keyshortcuts="S" aria-label="复用 Seed"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-dice"/></svg><span>复用 Seed</span></button>
+        <button type="button" id="previewCopy" aria-keyshortcuts="T" aria-description="复制完整正向提示词" aria-label="复制提示词"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-copy"/></svg><span>复制提示词</span></button>
+        <button type="button" id="previewCopyImage" aria-keyshortcuts="C" aria-description="复制原始尺寸的图片" aria-label="复制图片" disabled><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-images"/></svg><span>复制图片</span></button>
+        <a id="previewSave" aria-keyshortcuts="D" download aria-description="下载原图，保留原始方向" aria-label="下载原图"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-save-image"/></svg><span>下载原图</span></a>
+        <button type="button" id="previewFolder" aria-keyshortcuts="O" aria-description="在文件夹中显示当前图片" aria-label="打开所在文件夹" hidden><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-folder"/></svg><span>打开文件夹</span></button>
+      </div>
+      <div id="previewFeedback" role="status" hidden></div>
+    </div>
+  </dialog>
+
+  <dialog id="artistDialog" class="dialog-frame" aria-labelledby="artistTitle">
+    <header class="dialog-head">
+      <h1 id="artistTitle"></h1>
+      <button type="button" id="closeArtist" class="icon dialog-close" aria-label="关闭画师详情" aria-keyshortcuts="Escape"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-close"/></svg></button>
+    </header>
+    <div class="art-view">
+      <div class="lightbox">
+        <div class="segmented" id="detailModes" role="group" aria-label="详情预览模式">
+          <button data-mode="p1">P1 初音</button>
+          <button data-mode="p2">P2 雨衣</button>
+          <button data-mode="both"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-compare"/></svg>并排</button>
+        </div>
+        <div id="artistSamples" class="artist-samples"></div>
+      </div>
+      <section class="art-info">
+        <p id="artistInfo"></p>
+        <div class="art-vote"><div id="detailRating"></div><div id="detailLike"></div></div>
+        <div id="styleEvidence"></div>
+        <section id="artistLoras" aria-label="关联 LoRA">
+          <div class="line"><h2>关联 LoRA <span id="artistLoraCount"></span></h2>
+            <button id="searchArtistLoras" class="quiet" type="button"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-search"/></svg>搜索此画师</button>
+          </div>
+          <p id="artistLoraStatus" class="hint" role="status"></p>
+          <div id="artistLoraList"></div>
+        </section>
+        <form id="groupEditor">
+          <label for="newGroup">我的分组</label>
+          <div id="memberGroups"></div>
+          <input id="newGroup" list="knownGroups" placeholder="选择或新建分组" autocomplete="off" maxlength="32" required>
+          <datalist id="knownGroups"></datalist>
+          <button type="submit" aria-keyshortcuts="Enter" aria-description="在分组输入框中添加">添加</button>
+        </form>
+      </section>
+    </div>
+    <footer class="dialog-footer dialog-actions">
+      <div id="artistMessage" role="status"></div>
+      <button id="pickArtist" class="primary" aria-keyshortcuts="Enter" autofocus>加入提示词</button>
+    </footer>
+  </dialog>
+  <div id="libraryNotice" role="status" hidden></div>
+  <dialog id="deleteDialog" class="dialog-compact studio-confirm" role="alertdialog" aria-labelledby="deleteTitle" aria-describedby="deleteHint">
+    <header class="dialog-head confirm-head">
+      <h1 id="deleteTitle">永久删除所选作品？</h1>
+      <button id="closeDelete" type="button" class="icon dialog-close" aria-label="取消删除" aria-keyshortcuts="Escape"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-close"/></svg></button>
+    </header>
+    <p id="deleteHint" class="confirm-summary"><span id="deleteLabel"></span>提示词和生成参数将一并删除。</p>
+    <div id="deleteImages"></div>
+    <label id="originalChoice" class="checkbox"><input type="checkbox" id="deleteOriginals" checked>同时删除 ComfyUI 原图</label>
+    <p id="deleteError" class="error-text" role="alert"></p>
+    <footer class="dialog-actions confirm-actions">
+      <button id="cancelDelete" type="button" class="confirm-cancel" aria-keyshortcuts="Escape">取消</button>
+      <button id="confirmDelete" type="button" class="confirm-danger" aria-keyshortcuts="Enter" autofocus>删除</button>
+    </footer>
+  </dialog>
+  <dialog id="queuePromptDialog" class="dialog-frame" aria-labelledby="queuePromptTitle">
+    <header class="dialog-head">
+      <h1 id="queuePromptTitle">任务参数</h1>
+      <button type="button" id="queuePromptClose" class="icon dialog-close" aria-label="关闭任务参数" aria-keyshortcuts="Escape"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-close"/></svg></button>
+    </header>
+    <div id="queuePromptBody"></div>
+    <footer class="dialog-footer dialog-actions">
+      <span id="queuePromptStatus" role="status"></span>
+      <button type="button" id="queuePromptSave" aria-description="保存并继续编辑" aria-keyshortcuts="Control+S" hidden>保存</button>
+      <button type="button" class="primary" id="queuePromptConfirm" aria-keyshortcuts="Escape" autofocus>关闭</button>
+    </footer>
+  </dialog>
+  <dialog id="queueEditConfirm" class="dialog-compact studio-confirm" aria-labelledby="queueEditConfirmTitle" aria-describedby="queueEditConfirmText">
+    <header class="dialog-head confirm-head">
+      <h1 id="queueEditConfirmTitle">要保存修改吗？</h1>
+      <button type="button" id="queueEditKeep" class="icon dialog-close" aria-label="取消关闭，继续编辑" aria-keyshortcuts="Escape"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-close"/></svg></button>
+    </header>
+    <p id="queueEditConfirmText" class="confirm-summary"></p>
+    <footer class="dialog-actions confirm-actions">
+      <button type="button" id="queueEditCancel" class="confirm-cancel" aria-keyshortcuts="Escape">取消</button>
+      <button type="button" id="queueEditDiscard">放弃修改</button>
+      <button type="button" class="primary" id="queueEditCommit" aria-keyshortcuts="Enter" autofocus>保存</button>
+    </footer>
+  </dialog>
+  <dialog id="logDialog" class="dialog-frame" aria-label="运行日志">
+    <header class="dialog-head"><h1>运行日志</h1><button type="button" id="closeLogBtn" class="icon dialog-close" aria-label="关闭运行日志" aria-keyshortcuts="Escape"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-close"/></svg></button></header>
+    <div id="logItems"></div>
+  </dialog>
+  <dialog id="loraHub" class="dialog-frame" aria-labelledby="hubTitle">
+    <header class="dialog-head hub-head">
+      <h1 id="hubTitle"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-layers"/></svg>LoRA 管理器</h1>
+      <span class="hub-base">Anima Base v1.0</span>
+      <button id="hubManageKey" class="quiet" type="button" aria-haspopup="dialog" aria-controls="hubAuthorize" title="管理本机保存的 Civitai API Key"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-key"/></svg>密钥管理</button>
+      <button type="button" class="icon dialog-close" id="closeLoras" aria-label="关闭 LoRA 管理器" aria-keyshortcuts="Escape"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-close"/></svg></button>
+    </header>
+    <nav id="hubTabs" aria-label="LoRA 管理">
+      <button data-view="find" aria-pressed="true">发现</button>
+      <button data-view="works" aria-pressed="false">作品画风</button>
+      <button data-view="local" aria-pressed="false">已安装 <span id="hubLocalCount"></span></button>
+      <button data-view="jobs" aria-pressed="false">下载任务 <span id="hubJobsCount"></span></button>
+    </nav>
+    <form id="hubSearch">
+      <label class="searchBox"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-search"/></svg><input type="search" id="hubQuery" maxlength="96" placeholder="搜索画师、作品或画风，如崩铁、光锥、watercolor" aria-label="搜索画师、作品或画风" autocomplete="off"></label>
+      <label class="box-select"><select id="hubScope" aria-label="搜索类型"><option value="any">全部 Anima</option><option value="artist">画师</option><option value="style">画风</option></select><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-down"/></svg></label>
+      <label class="box-select"><select id="hubSort" aria-label="结果排序"><option value="downloads">最多下载</option><option value="newest">最新发布</option><option value="rating">最高评分</option></select><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-down"/></svg></label>
+      <button type="submit" aria-keyshortcuts="Enter" aria-description="在搜索框中搜索 Civitai" class="primary">搜索 Civitai</button>
+    </form>
+    <div id="hubWorks" hidden>
+      <label class="searchBox"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-search"/></svg><input type="search" id="hubWorkQuery" maxlength="180" placeholder="搜索作品、画风、作者或 Civitai 编号" aria-label="筛选作品画风" autocomplete="off"></label>
+      <label class="box-select"><select id="hubWorkFilter" aria-label="按作品筛选"><option value="">全部作品</option></select><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-down"/></svg></label>
+    </div>
+    <div class="hub-summary">
+      <div id="hubNotice" class="hint" role="status"></div>
+      <button type="button" class="quiet" id="hubClearFailed" hidden>清空失败记录</button>
+    </div>
+    <div id="hubScroll">
+      <div id="hubResults"></div>
+      <button id="hubMore" hidden>加载更多</button>
+    </div>
+    <div id="hubJobMenu" class="action-menu" role="menu" aria-label="下载任务操作" hidden></div>
+    <footer class="dialog-footer dialog-actions hub-foot"><span id="hubFeedback" role="status"></span>
+      <button class="dialog-subtle" id="hubRefresh" title="刷新当前列表"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-refresh"/></svg>刷新</button>
+    </footer>
+  </dialog>
+  <dialog id="hubAuthorize" class="dialog-compact" aria-labelledby="hubAuthTitle" aria-describedby="hubAuthNote">
+    <form id="hubAuthForm" method="dialog" autocomplete="off">
+      <header class="dialog-head confirm-head"><h2 id="hubAuthTitle">授权下载</h2>
+        <span id="hubKeyStatus" hidden></span>
+        <button type="button" class="icon dialog-close" id="hubAuthClose" aria-label="关闭密钥窗口" aria-keyshortcuts="Escape"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-close"/></svg></button>
+      </header>
+      <p id="hubAuthVersion" hidden></p>
+      <p class="hint confirm-summary" id="hubAuthNote"></p>
+      <div id="hubAuthFields">
+        <div class="hub-auth-field">
+          <label for="hubApiKey">Civitai API Key</label>
+          <a href="https://civitai.red/user/account" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">获取密钥 ↗</a>
+        </div>
+        <input type="password" id="hubApiKey" placeholder="粘贴 API Key" autocomplete="off" required minlength="8" maxlength="1024" spellcheck="false" autocapitalize="none" aria-describedby="hubAuthNote hubAuthError">
+        <label class="checkbox" id="hubRememberRow"><input id="hubRememberKey" type="checkbox" checked>保存到本机，后续下载自动使用</label>
+      </div>
+      <p id="hubAuthError" role="alert" hidden></p>
+      <div class="dialog-actions confirm-actions">
+        <button type="button" class="dialog-subtle" id="hubNoKey" hidden>不带密钥重试</button>
+        <button type="button" class="confirm-cancel" id="hubAuthBack" hidden aria-keyshortcuts="Escape">取消</button>
+        <button type="button" class="dialog-subtle" id="hubRemoveKey" hidden>删除密钥</button>
+        <button type="button" class="primary" id="hubReplaceKey" aria-keyshortcuts="Enter" hidden>更换密钥</button>
+        <button type="button" id="hubConfirmRemoval" aria-keyshortcuts="Enter" class="confirm-danger" hidden>删除</button>
+        <button type="submit" class="primary" id="hubAuthSubmit" aria-keyshortcuts="Enter">授权并下载</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="releasePanel" aria-label="Studio 更新" data-phase="checking">
+    <div class="release-summary">
+      <div class="release-mark" aria-hidden="true">
+        <svg class="ic" viewBox="0 0 24 24"><use id="releaseGlyph" href="#i-refresh"/></svg>
+      </div>
+      <div class="release-content" role="status" aria-live="polite" aria-atomic="true">
+        <h2 id="releaseStatus">正在检查更新</h2>
+        <p id="releaseDetail"></p>
+      </div>
+      <button type="button" class="icon dialog-close" id="releaseClose" aria-label="关闭更新面板" aria-keyshortcuts="Escape"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-close"/></svg></button>
+    </div>
+    <footer class="dialog-footer dialog-actions">
+      <a id="releasePage" href="https://github.com/m4iii/AnimaStudio/releases" target="_blank" rel="noopener noreferrer">发布说明<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-external"/></svg></a>
+      <button type="button" id="releaseCheck" class="dialog-subtle" aria-label="重新检查" title="重新检查"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-refresh"/></svg><span>重新检查</span></button>
+      <button type="button" class="primary" id="releaseInstall" hidden>更新并重启</button>
+    </footer>
+  </dialog>
+  <script src="/static/studio-core.js?v=6"></script>
+  <script src="/static/studio-release.js?v=4"></script>
+  <script src="/static/local.js?v=studio12"></script>
+  <script src="/static/artist.js?v=studio35"></script>
+  <script src="/static/community-filters.js?v=5"></script>
+  <script src="/static/tools-library.js?v=30"></script>
+  <script src="/static/catalog-words.js?v=34"></script>
+  <script src="/static/expressions.js?v=10"></script>
+  <script src="/static/r18.js?v=31"></script>
+  <script src="/static/draft.js?v=16"></script>
+  <script src="/static/result-feed.js?v=1"></script>
+  <script src="/static/workspace.js?v=14"></script>
+  <script src="/static/sort.js?v=5"></script>
+  <script src="/static/browse.js?v=28"></script>
+  <script src="/static/all-materials.js?v=22"></script>
+  <script src="/static/works.js?v=19"></script>
+  <script src="/static/viewer.js?v=16"></script>
+  <script src="/static/fflate-zip.js?v=0.8.2"></script>
+  <script src="/static/gallery.js?v=26"></script>
+  <script src="/static/queue-editor.js?v=12"></script>
+  <script src="/static/queue-prompts.js?v=6"></script>
+  <script src="/static/queue-order.js?v=9"></script>
+  <script src="/static/generation-queue.js?v=17"></script>
+  <script src="/static/generation.js?v=16"></script>
+  <script src="/static/prompt-editor.js?v=12"></script>
+  <script src="/static/outfit.js?v=13"></script>
+  <script src="/static/outfit-picker.js?v=15"></script>
+  <script src="/static/mixer.js?v=13"></script>
+  <script src="/static/catalog.js?v=22"></script>
+  <script src="/static/work-style-data.js?v=3"></script>
+  <script src="/static/work-lora-data.js?v=2"></script>
+  <script src="/static/work-loras.js?v=2"></script>
+  <script src="/static/work-styles.js?v=6"></script>
+  <script src="/static/studio-operations.js?v=4"></script>
+  <script src="/static/app.js?v=studio99"></script>
+  <script src="/static/loras.js?v=20"></script>
+  <script src="/static/studio-search.js?v=20"></script>
+</body>
+</html>

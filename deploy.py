@@ -13,7 +13,8 @@ import tempfile
 import venv
 
 import uninstall
-from assemble import HERE, digest, inside, materialize, prepare, read, save_installation
+from assemble import HERE, digest, materialize, prepare, read, save_installation
+from setup_catalogs import BUILTIN, install_extensions, install_tags
 
 sys.path.insert(0, str(HERE/"src/PromptStudio"))
 from anima_studio import studio_dependencies, studio_update
@@ -23,11 +24,6 @@ BASE = "anima-base-v1.0.safetensors"
 MODELS = {"diffusion_models": ("unet_name", BASE, "unet"),
           "text_encoders": ("clip_name", "qwen_3_06b_base.safetensors", "clip"),
           "vae": ("vae_name", "qwen_image_vae.safetensors", "vae")}
-TOOLS = "Comfyui-Anima-Tools"
-NODE_HASHES = {
-    "library.py": "299a47135cea914ad431082ebd3de8fe5b5a2b10434ceb49191fa3a9f6ccad8c",
-    "downloads.py": "08bc220154638423535e60e856ad303ba1ef72639dd6964338b76d52547baaad",
-}
 PORT = 8188
 
 
@@ -112,7 +108,7 @@ def is_comfy(p):
 
 def find_service(port, explicit):
     found = []
-    for n in ([port] if port else dict.fromkeys([PORT, *running_ports()])):
+    for n in ([port] if port else dict.fromkeys([PORT, 8000, *running_ports()])):
         stats = probe(n, "/system_stats")
         system = stats.get("system") if isinstance(stats, dict) else None
         if not isinstance(system, dict) or not system.get("comfyui_version") or "devices" not in stats:
@@ -138,29 +134,112 @@ def listening(port):
         return sock.connect_ex(("127.0.0.1", port)) == 0
 
 
-def base_ok(folder):
-    return all(digest(read(inside(folder, f))) == h for f, h in RECIPE["base"].items())
+def _relative_name(value):
+    if not isinstance(value, str):
+        return False
+    parts = value.replace("\\", "/").split("/")
+    return all(x not in ("", ".", "..") and ":" not in x and "\0" not in x for x in parts)
 
 
-def trusted_node(path):
-    return all(digest(read(path/"lora_manager/backend"/f)) == h for f,h in NODE_HASHES.items())
+def _matching(root, filename):
+    # Look only under known model directories. Never walk the drive or a home folder.
+    if not root.is_dir():
+        return []
+    try:
+        if (root/filename).is_file():
+            return [root/filename]
+        return [p for p in root.rglob(filename)
+                if p.is_file() and p.resolve().is_relative_to(root.resolve())]
+    except (OSError, ValueError, RuntimeError):
+        return []
 
 
-def model_info(dirs, port, online):
+def model_info(dirs, port, online, extra=None):
     output = {}
     for key, (field, filename, alias) in MODELS.items():
-        # Use the spelling returned by ComfyUI, including Windows subfolders.
         names = probe(port, "/models/"+key) if online else None
-        matching = [s for s in names if isinstance(s, str) and s.replace("\\","/").split("/")[-1]==filename
-                    and not Path(s).is_absolute() and not Path(s).drive and ".." not in s.replace("\\","/").split("/")] if isinstance(names,list) else []
-        matching = list(dict.fromkeys(matching))
+        matching = list(dict.fromkeys(s for s in names if _relative_name(s)
+                        and s.replace("\\","/").split("/")[-1].casefold() == filename.casefold())) if isinstance(names,list) else []
         if len(matching)>1 and filename not in matching:
             raise ValueError("多个同名模型，请在 ComfyUI 中消除歧义 " + filename)
         relative = filename if filename in matching or not matching else matching[0]
-        file = pick((d/sub/name for d in dirs for sub in (key,alias,"") for name in (relative,filename)),
-                    lambda p:p.is_file() and p.stat().st_size>0)
+        roots = list(dict.fromkeys([*(extra or {}).get(key, []),
+                                    *(d/sub for d in dirs for sub in (key,alias))]))
+        valid = lambda p: p.is_file() and p.stat().st_size > 0
+        file = pick([d/relative for d in [*roots,*dirs]], valid)
+        if not file:
+            for folder in roots:
+                hits = [p for p in _matching(folder,filename) if valid(p)]
+                if len(hits)>1:
+                    raise ValueError("找到多个同名模型，请指定 --models " + filename)
+                if hits:
+                    file = hits[0].resolve()
+                    if not matching:
+                        relative = str(hits[0].relative_to(folder))
+                    break
         output[field] = (relative,file,bool(matching))
     return output
+
+
+def desktop_base():
+    # ComfyUI Desktop keeps the user's models separate from the application.
+    if not os.environ.get("APPDATA"):
+        return None
+    path = Path(os.environ["APPDATA"])/"ComfyUI/config.json"
+    try:
+        return local(json.loads(path.read_bytes()).get("basePath"))
+    except (OSError, ValueError, AttributeError, TypeError):
+        return None
+
+
+def profile_roots(files):
+    """Read ComfyUI's ordinary path-only YAML mappings, including | lists, without executing YAML."""
+    categories = {"diffusion_models":"diffusion_models", "unet":"diffusion_models",
+                  "text_encoders":"text_encoders", "clip":"text_encoders", "vae":"vae", "loras":"loras"}
+    result = {key: [] for key in set(categories.values())}
+    for path in dict.fromkeys(files):
+        try:
+            if not path.is_file() or path.stat().st_size>256*1024:
+                continue
+            sections = []
+            current = None
+            for raw in path.read_text("utf-8-sig").splitlines():
+                value = raw.split(" #",1)[0].strip()
+                if not value or value.startswith("#"):
+                    continue
+                if not raw[0].isspace():
+                    sections.append({})
+                    current = None
+                    continue
+                if not sections:
+                    continue
+                key, sep, item = value.partition(":")
+                if sep and key in {*categories,"base_path"}:
+                    current = key
+                    if item.strip() in ("|", "|-", ""):
+                        continue
+                    value = item.strip()
+                elif not current or (sep and len(key) != 1):
+                    current = None
+                    continue
+                sections[-1].setdefault(current,[]).append(value.strip("'\""))
+            for section in sections:
+                parent = Path(section.get("base_path", ["."])[0]).expanduser()
+                if str(parent).startswith(("\\\\","//")):
+                    continue
+                base = local(path.parent / parent)
+                if not base:
+                    continue
+                for field, name in categories.items():
+                    for sub in section.get(field, []):
+                        if sub.startswith(("\\\\","//")):
+                            continue
+                        directory = local(base / sub)
+                        if directory and directory.is_dir() and directory not in result[name]:
+                            result[name].append(directory)
+        except (OSError, ValueError, RuntimeError):
+            continue
+    return result
 
 
 def transfer_tools(dest):
@@ -184,40 +263,46 @@ def discover(a):
     online = args is not None
     roots = list(dict.fromkeys([dest.parent,HERE.parent,HERE,Path.cwd().resolve(),Path.home()/"Documents/comfy",
                                 Path.home()/"Documents",Path.home()/"Desktop",Path.home()]))
-    targets = [d/child for d in roots for child in ["ComfyUI","ComfyUI_windows_portable/ComfyUI",""]]
+    desktop = desktop_base()
+    if desktop:
+        roots.append(desktop)
+    targets = [d/child for d in roots for child in ("ComfyUI","ComfyUI_windows_portable/ComfyUI","")]
     comfy = explicit or active or pick(targets,is_comfy)
     data = [p for p in (local(p) for p in arguments(args or [],"--base-directory")) if p and p.is_dir()]
-    # Use only the location of extra_model_paths.yaml, never execute commands from it.
-    profiles = [p.parent for p in (local(x) for x in arguments(args or [],"--extra-model-paths-config")) if p and p.is_file()]
+    profiles = [p for p in (local(x) for x in arguments(args or [],"--extra-model-paths-config")) if p and p.is_file()]
     if comfy:
         data.append(comfy)
-    near = list(dict.fromkeys([dest,*data,*profiles,*roots]))
-    choices = []
-    for parent in near:
-        choices.extend([parent/"Upstream",parent/"AnimaPromptStudio",parent/("AnimaPromptStudio-"+RECIPE["commit"]),
-                        parent/"Runtime/studio-update/base",parent/"Runtime/open-release/base",parent])
-    requested = a.base.resolve() if a.base else env_path("ANIMA_UPSTREAM")
-    base = pick([requested] if requested else choices,base_ok)
-    tags = a.tags.resolve() if a.tags else (base/"data/anima_tools" if base else None)
-    if not a.upgrade and not a.tags and (not tags or not (tags/"artist.json").is_file()):
-        tags = pick([d/"Datasets/tags" for d in near],lambda p: (p/"artist.json").is_file())
-    node = a.tools.resolve() if a.tools else env_path("ANIMA_TOOLS_DIR")
-    if node and not all((node/"lora_manager/backend"/f).is_file() for f in NODE_HASHES):
-        raise ValueError("指定的节点缺少 LoRA 管理器模块")
-    if not node:
-        node = pick([d/sub/TOOLS for d in near for sub in ("custom_nodes","CustomNodes")], trusted_node)
-    models = model_info(([a.models.resolve()] if a.models else []) + [d/"models" for d in near] +
-                        [d/"Models" for d in near],port,online)
-    multi = probe(port,"/object_info/AnimaMultiLoraLoader") if online else None
-    multi = isinstance(multi,dict) and "AnimaMultiLoraLoader" in multi
+    if desktop and desktop.is_dir():
+        data.append(desktop)
+    profiles += [p/"extra_model_paths.yaml" for p in data]
+    if not online:
+        profiles += [p/"extra_model_paths.yaml" for p in (dest.parent,HERE.parent)]
+    extra = profile_roots(profiles)
+    # Retain an explicit local data override. No user credentials, scripts or
+    # executable locations are read from a running ComfyUI's command line.
+    tags = a.tags.resolve() if a.tags else BUILTIN
+    libraries = a.tools.resolve() if a.tools else env_path("ANIMA_TOOLS_DIR")
+    if libraries and not libraries.is_dir():
+        raise ValueError("找不到指定的扩展词库目录")
+    trusted = list(dict.fromkeys([HERE,HERE.parent,dest.parent,HERE.parent/"Anima",dest.parent/"Anima"]))
+    candidates = list(dict.fromkeys([*data, *(p.parent for p in profiles if p.is_file()), dest, *trusted]))
+    dirs = [p/"models" for p in candidates]
+    if a.models:
+        dirs.insert(0,a.models.resolve())
+        extra = {"loras":extra["loras"]}
+    models = model_info(dirs,port,online,extra)
+    multi = probe(port,"/object_info/LoraLoaderModelOnly") if online else None
+    multi = isinstance(multi,dict) and "LoraLoaderModelOnly" in multi
     paths = {}
-    for key, value in (("ANIMA_COMFYUI",comfy), ("ANIMA_TOOLS_DIR",node), ("ANIMA_BASE_MODEL",models["unet_name"][1])):
+    # Use an already mapped directory when possible. Do not edit the user's
+    # ComfyUI tree, register a plugin or require a second copy of the models.
+    mapped = [*extra["loras"], *(p/"models/loras" for p in data)]
+    loras = pick([p for p in mapped if p.name.casefold() in ("lora","loras")],Path.is_dir)
+    if loras:
+        paths["ANIMA_LORA_DIR"]=str(loras)
+    for key, value in (("ANIMA_COMFYUI",comfy), ("ANIMA_TOOLS_DIR",libraries), ("ANIMA_BASE_MODEL",models["unet_name"][1])):
         if value:
             paths[key]=str(value)
-    # A loopback server may suggest a model folder, never an executable or a wheel source.
-    trusted = [HERE,HERE.parent,dest.parent,HERE.parent/"Anima",dest.parent/"Anima"]
-    if not node:
-        paths["ANIMA_TOOLS_DIR"]=str(dest/"Runtime/disabled-node")
     paths.update(transfer_tools(dest))
     wheel_dirs = [d/sub for d in trusted for sub in ("wheels","Setup/wheels")]
     wheels = pick([a.wheels.resolve()] if a.wheels else wheel_dirs,
@@ -226,18 +311,20 @@ def discover(a):
         raise ValueError("--wheels 目录下未找到 .whl 文件")
     print("Python",sys.version.split()[0],sys.executable)
     print("Studio",RECIPE["version"],"→",dest)
-    print("上游校验",base or "未找到指定版本，请设置 --base")
     print("ComfyUI",comfy or "未定位源码",f"http://127.0.0.1:{port}","在线" if online else "未连接")
-    print("Anima Tools",node or "未识别受信任版本，可用 --tools 明确指定")
-    print("多 LoRA 节点","已注册" if multi else "未确认")
+    print("ComfyUI 原生 LoRA 节点 LoraLoaderModelOnly","已注册" if multi else "未确认")
+    print("LoRA",loras or dest/"LoRA")
     for name,path,ok in models.values():
         print("模型",name,"API 已列出" if ok else "API 未确认",path or "未定位本地文件")
-    for k in ("ANIMA_DIRECT_FETCH","ANIMA_FLOWWATCH"):
-        print(k,paths.get(k,"未检测到，在线更新需要此工具"))
-    if not a.upgrade:
-        print("基础词表",tags or "未找到")
-        print("离线依赖",wheels or "未发现 wheels，可用 --wheels 指定")
-    return dest,base,tags,port,paths,models,wheels
+    print("基础词表",tags)
+    print("离线依赖",wheels or "缺少的依赖将从 PyPI 直连下载")
+    return dest,comfy,tags,port,paths,models,wheels
+
+
+def extras(root, offline):
+    sources = [p/"Datasets/extensions" for p in (HERE, HERE.parent,root.parent,HERE.parent/"Anima",root.parent/"Anima")]
+    return install_extensions(root, list(dict.fromkeys(sources)), offline=offline)
+
 
 START = r"""@echo off
 setlocal
@@ -376,8 +463,6 @@ def installed(root):
     if marker.is_file():
         raw = marker.read_bytes()
         record = json.loads(raw)
-        if record["base"] != RECIPE["base"] or record["commit"] != RECIPE["commit"]:
-            raise ValueError("上游源码已更换，请使用新目录安装")
         return raw, record
     # The first distribution had no installation record. Recognise it by shipped files.
     hashes = json.loads((HERE/"migration-0.1.0.json").read_bytes())
@@ -386,7 +471,7 @@ def installed(root):
     return None, {"version":"v0.1.0", "files":{k:{"sha256":v} for k,v in hashes.items()}}
 
 
-def migrate(root, base, wheels=None):
+def migrate(root, wheels=None):
     before, old = installed(root)
     current = old["version"]
     if not re.fullmatch(r"v\d+\.\d+\.\d+(?:-(?:alpha|beta)\.\d+)?", current):
@@ -394,8 +479,8 @@ def migrate(root, base, wheels=None):
     plan = {}
     with tempfile.TemporaryDirectory(dir=root.parent) as tmp:
         stage = Path(tmp).resolve()
-        materialize(base, stage, RECIPE)
-        save_installation(base, stage, RECIPE)
+        materialize(stage, RECIPE)
+        save_installation(stage, RECIPE)
         for name, entry in RECIPE["files"].items():
             if not studio_update.PROGRAM.fullmatch(name):
                 continue
@@ -429,8 +514,6 @@ def migrate(root, base, wheels=None):
         if legacy:
             marker.parent.mkdir()
         try:
-            if legacy:
-                (stage/studio_update.META).with_name("base").rename(marker.parent/"base")
             studio_update.apply(root, job, record)
         except BaseException:
             studio_update.apply(root, job, record, undo=True)
@@ -457,7 +540,9 @@ def main():
     modes.add_argument("--upgrade",type=Path,help="更新已有 Studio 工作区并保留数据")
     modes.add_argument("--dependencies",type=Path,help="为已组装的新版工作区安装独立的离线依赖")
     parser.add_argument("--out",type=Path,default=HERE.parent/"MyStudio")
-    for key in ["base","tags","comfy","models","tools","wheels"]:
+    parser.add_argument("--libraries","--tools",dest="tools",type=Path,help="可选扩展词库数据目录")
+    parser.add_argument("--offline",action="store_true",help="只用内置数据和本机缓存，不下载依赖或扩展词库")
+    for key in ["tags","comfy","models","wheels"]:
         parser.add_argument("--"+key,type=Path)
     for key in ["comfy-port","studio-port"]:
         parser.add_argument("--"+key,type=int)
@@ -469,6 +554,8 @@ def main():
         parser.error("请使用 Python 3.12 或更新版本")
     if any(n is not None and not 0<n<65536 for n in [a.comfy_port,a.studio_port]):
         parser.error("端口号应在 1 到 65535 之间")
+    if a.offline:
+        os.environ["ANIMA_SETUP_OFFLINE"]="1"
     if a.dependencies:
         if not (a.dependencies/studio_update.META).is_file():
             parser.error("请指定已组装的工作区")
@@ -483,23 +570,19 @@ def main():
     if a.wheels and not a.wheels.is_dir():
         parser.error("未找到指定的 wheels 目录")
     if not a.check and (a.upgrade or existing.exists()):
-        base=pick([a.base.resolve()] if a.base else [
-            existing/"Runtime/studio-update/base", env_path("ANIMA_UPSTREAM"),
-            HERE.parent/"Upstream", HERE.parent/"AnimaPromptStudio"],base_ok)
-        if not base:
-            parser.error("找不到上游源码，请用 --base 指定解压后的源码目录")
         wheels=pick([a.wheels.resolve()] if a.wheels else [
             HERE/"wheels",HERE.parent/"wheels",existing.parent/"wheels",existing/"Setup/wheels"],Path.is_dir)
-        migrate(existing,base,wheels)
+        migrate(existing,wheels)
+        # Missing data files can be restored on a reinstall, never overwrite edits.
+        if (existing/"Datasets/tags").resolve() == existing/"Datasets/tags":
+            install_tags(existing, a.tags)
+        if not a.tools:
+            extras(existing,a.offline)
         return
-    dest,base,tags,port,paths,models,wheels = discover(a)
+    dest,comfy,tags,port,paths,models,wheels = discover(a)
     if a.check:
         return
-    if not base:
-        parser.error("找不到对应版本的上游源码，请用 --base 指定解压后的源码目录")
-    if not tags:
-        parser.error("需要六个基础词表，请设置 --tags 或使用完整上游目录")
-    if dest.exists() or dest.is_relative_to(base) or dest.is_relative_to(HERE):
+    if dest.exists() or dest.is_relative_to(HERE):
         parser.error("请用 --out 指定独立的新目录，不覆盖已有安装")
     ui = a.studio_port or next((p for p in range(7862,7893) if p!=port and not listening(p)),None)
     if not ui or ui==port or listening(ui):
@@ -508,9 +591,14 @@ def main():
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
         stage = Path(tmp).resolve()/"Studio"
         stage.mkdir()
-        materialize(base,stage,RECIPE)
+        materialize(stage, RECIPE)
         prepare(stage,tags)
-        save_installation(base,stage,RECIPE)
+        save_installation(stage, RECIPE)
+        for key in ("ANIMA_DIRECT_FETCH", "ANIMA_FLOWWATCH"):
+            if key in paths:
+                os.environ.setdefault(key, paths[key])
+        if "ANIMA_TOOLS_DIR" not in paths:
+            extras(stage,a.offline)
         configure(stage,port,ui,paths,models)
         if dest.exists():
             raise FileExistsError(dest)
@@ -518,7 +606,8 @@ def main():
     environment = dependencies(dest,wheels)
     install_tools(dest,environment,created=True)
     print("Studio 地址",f"http://127.0.0.1:{ui}")
-    print("如需映射工作区 LoRA 目录，启动 ComfyUI 时加 --extra-model-paths-config",dest/"extra_model_paths.yaml")
+    if "ANIMA_LORA_DIR" not in paths:
+        print("如需映射工作区 LoRA 目录，启动 ComfyUI 时加 --extra-model-paths-config",dest/"extra_model_paths.yaml")
     print("启动 Studio",dest/"Start_Studio.cmd")
 
 

@@ -1,4 +1,4 @@
-"""Read local Anima Tools libraries without executing JavaScript or fetching media."""
+"""Optional local data files. Never import a plugin or execute library JavaScript."""
 from functools import lru_cache
 import json
 import os
@@ -15,10 +15,36 @@ SOURCES = {
 }
 
 
+def library_root():
+    override = os.getenv("ANIMA_TOOLS_DIR")
+    if override and Path(override).is_dir():
+        return Path(override).expanduser()
+    local = local_controls.ROOT / "Datasets/extensions"
+    if local.is_dir():
+        return local
+    # Older installations keep data files next to the plugin. Read data only.
+    comfy = Path(os.getenv("ANIMA_COMFYUI") or Path.home() / "Documents/comfy/ComfyUI")
+    for folder in (local_controls.ROOT / "CustomNodes", comfy / "custom_nodes"):
+        old = folder / "Comfyui-Anima-Tools"
+        if (old / "js").is_dir():
+            return old
+    return local
+
+
+def source_file(source, tools):
+    data = tools / f"{source}.json"
+    if data.is_file():
+        return data
+    return tools / "js" / f"{source}_data.js"
+
+
 def _rows(source, tools, user=None):
     if source not in SOURCES:
         return []
-    text = (tools / "js" / f"{source}_data.js").read_text("utf-8-sig")
+    path = source_file(source, tools)
+    text = path.read_text("utf-8-sig")
+    if path.suffix == ".json":
+        return json.loads(text)
     # Tools emits a constant containing a JSON array followed by export statements.
     rows, _ = json.JSONDecoder().raw_decode(text, text.index("["))
     return rows
@@ -52,9 +78,9 @@ def _preview_index(source, tools, modified):
 def preview_key(source, uid, tools=None):
     if source not in SOURCES:
         return ""
-    tools = tools or local_controls.TOOLS
+    tools = tools or library_root()
     try:
-        stamp = (tools / "js" / f"{source}_data.js").stat().st_mtime_ns
+        stamp = source_file(source, tools).stat().st_mtime_ns
         return _preview_index(source, tools, stamp).get(uid, "")
     except (OSError, ValueError, TypeError):
         return ""
@@ -66,7 +92,7 @@ _HAN = re.compile(r"[\u3400-\u9fff]")
 def _localize(items, common):
     """Keep each original prompt and its exact weighted/escaped tokens intact."""
     data = json.loads(Path(__file__).with_name("tools_zh.json").read_bytes())
-    terms, aliases = data["terms"], data["aliases"]
+    terms, aliases, titles = data["terms"], data["aliases"], data.get("titles", {})
     parsed = []
     variants = {}
     for item in items:
@@ -91,8 +117,8 @@ def _localize(items, common):
         item["tooltip_zh"] = words
         if search:
             item["search_aliases"] = sorted(search)
-        if item["id"] in data["titles"]:
-            item["name_zh"] = data["titles"][item["id"]]
+        if item["id"] in titles:
+            item["name_zh"] = titles[item["id"]]
         elif len(parts) == 1 and item["source"] != "my_tags" and not _HAN.search(item["name"]) and words:
             item["name_zh"] = words[parts[0][0]]
 
@@ -136,9 +162,14 @@ def read_my_tags(labels=None):
 
 def read_library(tools=None, user=None, labels=None):
     # Older maintenance scripts pass user. This index only contains bundled libraries.
-    if os.getenv("ANIMA_ENABLE_LOCAL_LIBRARIES") != "1":
-        return dict(items=[], sources=[], missing=[])
-    tools = tools or local_controls.TOOLS
+    mode = os.getenv("ANIMA_ENABLE_LOCAL_LIBRARIES")
+    if mode != "1":
+        # An explicitly configured standalone JSON folder also opts in.
+        # A legacy plugin directory alone does not enable its bundled files.
+        folder = os.getenv("ANIMA_TOOLS_DIR") or local_controls.ROOT / "Datasets/extensions"
+        if mode is not None or not any((Path(folder) / f"{s}.json").is_file() for s in SOURCES):
+            return dict(items=[], sources=[], missing=[])
+    tools = tools or library_root()
     items, sources, missing = [], [], []
     for key, label in SOURCES.items():
         start = len(items)

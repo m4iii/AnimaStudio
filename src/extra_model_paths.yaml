@@ -5,4 +5,3 @@ anima_local:
   text_encoders: Models/text_encoders
   vae: Models/vae
   loras: LoRA
-  custom_nodes: CustomNodes

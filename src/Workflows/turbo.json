@@ -122,13 +122,14 @@
     }
   },
   "27": {
-    "class_type": "AnimaMultiLoraLoader",
+    "class_type": "LoraLoaderModelOnly",
     "inputs": {
       "model": [
         "23",
         0
       ],
-      "lora_list_json": "[{\"name\": \"anima-turbo-lora-v0.2.safetensors\", \"strength_model\": 1.0, \"enabled\": true}]"
+      "lora_name": "anima-turbo-lora-v0.2.safetensors",
+      "strength_model": 1.0
     }
   }
 }

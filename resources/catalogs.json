@@ -1,0 +1,58 @@
+{
+  "revision": "0aeab65241893d9783946892c8b215f09f96ab27",
+  "tags": {
+    "artist": {
+      "source": "data.js",
+      "count": 42197,
+      "sha256": "a568db597e21cc03957ef1ed8daae6b86418826d539294d93b2a9824fb3f250c"
+    },
+    "character": {
+      "source": "character_data.js",
+      "count": 8000,
+      "sha256": "d0b5dd5ce866fb195b407b3545f5862a1f097235f55cc49989651d74f86bedaa"
+    },
+    "character_official": {
+      "source": "character_official_data.json",
+      "count": 7999,
+      "sha256": "c16033f576cb58b436a1b8c4ead92f9eb8f6e58c1d2c1eec5baa0f79e0a76606"
+    },
+    "clothing": {
+      "source": "clothing_data.js",
+      "count": 430,
+      "sha256": "d55d5dc2148a82391bc62b86488ea5e784ccdde500288035ca62c416164632ae"
+    },
+    "scene": {
+      "source": "background_data.js",
+      "count": 1087,
+      "sha256": "32a0e27609e8308b9a324e7869689cb40353cfefb4427b3ac264d85975d8156b"
+    },
+    "action": {
+      "source": "pose_data.js",
+      "count": 297,
+      "sha256": "6299411af97356022ae4c9d711373ce7a862e9c79da0c38502ba2e813b10a345"
+    }
+  },
+  "extensions": {
+    "qianteng": {
+      "source": "qianteng_data.js",
+      "count": 125,
+      "sha256": "8ab85d0367b618d8228d3a23aa2c288622c0edd200b4a49e9a9e6fd8e6d4e74e",
+      "source_sha256": "52e41e7904342fc08e3ec337096dc85c49c1b33d1a95ea7d8044d5038d17f87e",
+      "size": 126080
+    },
+    "raven": {
+      "source": "raven_data.js",
+      "count": 6570,
+      "sha256": "c5e467eb5d98ba127f2b3de20b3b5c84a1ec28dec641f825f4d5197a4c93ad3f",
+      "source_sha256": "97c44aee54450055bfd4accb3d5a11ff78f3f6610eeba833f56769cfedd60923",
+      "size": 2447520
+    },
+    "composition_style": {
+      "source": "composition_style_data.js",
+      "count": 64,
+      "sha256": "8412992137affca4c6087ef9a4dc2e12e6e191011b0fa9757bd33c8dc00bb04c",
+      "source_sha256": "30f31e10e0c893e381f0011042b7662a4856636086d10c03e517a4c6fa1ad72d",
+      "size": 47848
+    }
+  }
+}

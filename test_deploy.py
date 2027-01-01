@@ -34,8 +34,8 @@ class DiscoveryTests(unittest.TestCase):
             return None
         if path=="/system_stats":
             return {"system":{"comfyui_version":"test","argv":self.options},"devices":[]}
-        if path=="/object_info/AnimaMultiLoraLoader":
-            return {"AnimaMultiLoraLoader":{}}
+        if path=="/object_info/LoraLoaderModelOnly":
+            return {"LoraLoaderModelOnly":{}}
         if path=="/models/diffusion_models":
             return ["Anima/"+deploy.BASE,"wrong.safetensors"]
         return []
@@ -68,13 +68,16 @@ class DiscoveryTests(unittest.TestCase):
         with patch.object(deploy,"probe",return_value={"system":{}}):
             self.assertEqual(deploy.find_service(8900,None),(8900,None,None))
 
-    def test_unknown_node_not_loaded(self):
-        node=self.comfy/"custom_nodes"/deploy.TOOLS
-        backend=node/"lora_manager/backend"
-        backend.mkdir(parents=True)
-        for name in deploy.NODE_HASHES:
-            (backend/name).write_text("raise RuntimeError()")
-        self.assertFalse(deploy.trusted_node(node))
+    def test_native_loader_without_plugin(self):
+        with patch.object(deploy, "probe", side_effect=self.answer) as probe:
+            env=deploy.discover(self.args)[4]
+        paths=[call.args[1] for call in probe.call_args_list if call.args[1].startswith("/object_info/")]
+        self.assertEqual(paths, ["/object_info/LoraLoaderModelOnly"])
+        self.assertNotIn("ANIMA_TOOLS_DIR",env)
+        self.args.tools=self.root/"wordlists"
+        self.args.tools.mkdir()
+        env=deploy.discover(self.args)[4]
+        self.assertEqual(env["ANIMA_TOOLS_DIR"],str(self.args.tools))
 
     def test_ambiguous_model_and_traversal(self):
         with patch.object(deploy,"probe",return_value=["a/"+deploy.BASE,"b/"+deploy.BASE]):
@@ -93,7 +96,7 @@ class DiscoveryTests(unittest.TestCase):
         py.write_text("# local edit")
         with patch.object(deploy,"listening",return_value=False):
             with self.assertRaisesRegex(ValueError,"app.py"):
-                deploy.migrate(self.studio,self.root)
+                deploy.migrate(self.studio)
         self.assertEqual(py.read_text(),"# local edit")
         self.assertFalse((self.studio/"Backups").exists())
 
@@ -116,29 +119,29 @@ class UpdateTests(unittest.TestCase):
         self.added.parent.mkdir()
         source=self.root.parent/"build"
         source.mkdir()
-        (source/"app.py").write_bytes(b"# new\n")
-        (source/"compare.html").write_bytes(b"<html></html>")
+        (source/"src/PromptStudio/static").mkdir(parents=True)
+        (source/"src/PromptStudio/app.py").write_bytes(b"# new\n")
+        (source/"src/PromptStudio/static/compare.html").write_bytes(b"<html></html>")
         def entry(path):
-            return {"sha256":hashlib.sha256(path.read_bytes()).hexdigest(),"file":path.name}
-        (self.root.parent/"seed.py").write_bytes(b"# base\n")
-        base={"seed.py":entry(self.root.parent/"seed.py")["sha256"]}
+            return {"sha256":hashlib.sha256(path.read_bytes()).hexdigest(),"file":path.relative_to(source).as_posix() if path.is_relative_to(source) else path.name}
+        base={"absent.py":"0"*64}  # No old source cache is present during migration.
         old={"version":"v0.1.1","commit":"same","base":base,"files":{"PromptStudio/app.py":entry(self.app)}}
-        self.recipe={**old,"version":"v1.3.4","files":{
-            "PromptStudio/app.py":entry(source/"app.py"),
-            "PromptStudio/static/compare.html":entry(source/"compare.html")}}
+        self.recipe={"format":2,"version":"v1.3.4","files":{
+            "PromptStudio/app.py":entry(source/"src/PromptStudio/app.py"),
+            "PromptStudio/static/compare.html":entry(source/"src/PromptStudio/static/compare.html")}}
         self.record.write_text(json.dumps(old))
         self.enterContext(patch.object(deploy,"RECIPE",self.recipe))
         self.enterContext(patch("assemble.HERE",source))
 
     def test_skip_versions_and_repeat(self):
-        deploy.migrate(self.root,self.root.parent)
+        deploy.migrate(self.root)
         self.assertEqual(self.app.read_bytes(),b"# new\n")
         self.assertTrue(self.added.is_file())
         self.assertEqual(json.loads(self.record.read_bytes()),self.recipe)
         self.assertEqual(self.config.read_bytes(),b'{"server":{"port":9000}}')
         self.assertTrue((self.root/"Start_Studio.cmd").is_file())
         (self.root/"Start_Studio.cmd").write_bytes(b"custom launcher")
-        deploy.migrate(self.root,self.root.parent)
+        deploy.migrate(self.root)
         self.assertEqual((self.root/"Start_Studio.cmd").read_bytes(),b"custom launcher")
         backups=list((self.root/"Backups").glob("*/before/PromptStudio/app.py"))
         self.assertEqual(len(backups),1)
@@ -147,7 +150,7 @@ class UpdateTests(unittest.TestCase):
     def test_user_change_is_not_overwritten(self):
         self.app.write_bytes(b"# edited")
         with self.assertRaisesRegex(ValueError,"app.py"):
-            deploy.migrate(self.root,self.root.parent)
+            deploy.migrate(self.root)
         self.deps.assert_not_called()
         self.assertEqual(self.app.read_bytes(),b"# edited")
         self.assertFalse(self.added.exists())
@@ -155,7 +158,7 @@ class UpdateTests(unittest.TestCase):
     def test_dependencies_fail_before_replacement(self):
         self.deps.side_effect=ValueError("missing wheel")
         with self.assertRaisesRegex(ValueError,"missing wheel"):
-            deploy.migrate(self.root,self.root.parent)
+            deploy.migrate(self.root)
         self.assertEqual(self.app.read_bytes(),b"# old\n")
         self.assertFalse(self.added.exists())
 
@@ -168,7 +171,7 @@ class UpdateTests(unittest.TestCase):
             write(path,data)
         with patch.object(deploy.studio_update,"atomic",side_effect=fail_on_record):
             with self.assertRaisesRegex(OSError,"disk full"):
-                deploy.migrate(self.root,self.root.parent)
+                deploy.migrate(self.root)
         self.assertEqual(self.record.read_bytes(),previous)
         self.assertEqual(self.app.read_bytes(),b"# old\n")
         self.assertFalse(self.added.exists())
@@ -214,7 +217,7 @@ class DependencyTests(unittest.TestCase):
             install.assert_not_called()
 
     def test_missing_wheel_is_fetched_direct_and_verified(self):
-        from anima_studio import civitai_direct
+        from anima_studio import install_transport
         with tempfile.TemporaryDirectory() as tmp:
             folder=Path(tmp)
             file=f"pillow-{deps.PILLOW}-py3-none-any.whl"
@@ -229,7 +232,7 @@ class DependencyTests(unittest.TestCase):
                     path=dest/"meta"
                     path.write_text(json.dumps({"urls":[entry]}))
                 return path
-            with patch.object(civitai_direct,"_receive_direct",side_effect=receive):
+            with patch.object(install_transport,"receive",side_effect=receive):
                 self.assertEqual(deps._fetch_wheel("pillow",folder),folder/file)
                 entry["digests"]["sha256"]="0"*64
                 with self.assertRaises(ValueError):

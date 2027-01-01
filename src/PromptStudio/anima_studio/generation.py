@@ -9,7 +9,7 @@ from time import monotonic
 from .performance import policy
 
 from .config import project_path, workflow_option_by_id, workflow_option_payload, workflow_option_payloads
-from .local_controls import generation_limits
+from .local_controls import generation_limits, preset_loras
 from .prompting import build_raw_prompt, effective_prompt, tag_values
 from .smart_random import LABELS as RANDOM_GROUPS, RandomPlan, apply_preview_edit
 from .tasks import MAX_MANUAL_COUNT, TaskCancelled
@@ -100,7 +100,7 @@ class GenerationService:
                 workflow = json.loads(project_path(option["source"]).read_bytes())
                 option["components"] = workflow_components(workflow)
                 if option["id"] == "turbo":
-                    option["preset_loras"] = json.loads(workflow["27"]["inputs"]["lora_list_json"])
+                    option["preset_loras"] = preset_loras(workflow)
                 text = workflow_negative(workflow)
                 if isinstance(text, str):
                     defaults[option["id"]] = text

@@ -39,7 +39,13 @@ def inspect_release(data):
         raise ValueError("该版本不属于当前更新渠道。")
     if data.get("html_url")!=f"{SITE}/tag/{tag}":
         raise ValueError("发布来源与当前仓库不一致。")
-    filename=f"AnimaPromptStudio-{tag}.zip"
+    filename=f"AnimaStudio-{tag}.zip"
+    # Older releases used a historical asset name. Keep their integrity checks.
+    legacy=f"AnimaPromptStudio-{tag}.zip"
+    if isinstance(data.get("assets"),list):
+        names=[entry.get("name") for entry in data["assets"] if isinstance(entry,dict)]
+        if filename not in names and legacy in names:
+            filename=legacy
     url=f"{SITE}/download/{tag}/{filename}"
     assets=data.get("assets")
     if not isinstance(assets,list):

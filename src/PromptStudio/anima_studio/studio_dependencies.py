@@ -54,11 +54,11 @@ def _compatible(filename, name, minimum=None):
 
 
 def _fetch_wheel(name, directory):
-    from .civitai_direct import _receive_direct, DirectError
+    from .install_transport import receive
     # Fetch one binary wheel from PyPI. Never let pip resolve URLs or build source packages.
     release = PACKAGES[name]
     try:
-        source = _receive_direct(f"https://pypi.org/pypi/{name}/{release}/json",
+        source = receive(f"https://pypi.org/pypi/{name}/{release}/json",
                                  directory, maximum=4*1024**2, timeout=15)
         candidates = json.loads(source.read_bytes())["urls"]
         for item in candidates:
@@ -69,14 +69,14 @@ def _fetch_wheel(name, directory):
             if (url.scheme != "https" or url.netloc != "files.pythonhosted.org"
                     or not url.path.endswith("/"+filename) or not 0 < item["size"] <= 24*1024**2):
                 continue
-            wheel = _receive_direct(item["url"], directory, maximum=item["size"], timeout=45)
+            wheel = receive(item["url"], directory, maximum=item["size"], timeout=45)
             if (wheel.stat().st_size != item["size"]
                     or sha256(wheel.read_bytes()).hexdigest() != item["digests"]["sha256"]):
                 raise ValueError("依赖包校验失败 " + name)
             if wheel.name != filename:
                 wheel.rename(directory/filename)
             return directory/filename
-    except (DirectError, OSError, ValueError, KeyError, TypeError) as exc:
+    except (OSError, ValueError, KeyError, TypeError) as exc:
         raise ValueError(f"无法直连获取 {name}，请检查网络或提供离线 wheels 目录。") from exc
     raise ValueError("未找到适合当前 Python 的二进制包 " + name)
 

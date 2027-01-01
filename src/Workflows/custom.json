@@ -100,7 +100,7 @@
       "scheduler": "simple",
       "denoise": 1,
       "model": [
-        "27",
+        "23",
         0
       ],
       "positive": [
@@ -119,16 +119,6 @@
     "class_type": "KSampler",
     "_meta": {
       "title": "KSampler"
-    }
-  },
-  "27": {
-    "class_type": "AnimaMultiLoraLoader",
-    "inputs": {
-      "model": [
-        "23",
-        0
-      ],
-      "lora_list_json": "[]"
     }
   }
 }

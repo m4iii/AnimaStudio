@@ -23,21 +23,21 @@ def generation_limits():
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def find_node():
-    """Keep the optional ComfyUI node outside the source tree."""
-    if os.getenv("ANIMA_TOOLS_DIR"):
-        return Path(os.environ["ANIMA_TOOLS_DIR"]).expanduser().resolve()
-    comfy = Path(os.getenv("ANIMA_COMFYUI") or Path.home() / "Documents/comfy/ComfyUI")
-    candidates = [ROOT / "CustomNodes", comfy / "custom_nodes"]
-    for folder in candidates:
-        path = folder / "Comfyui-Anima-Tools"
-        if path.is_dir():
-            return path
-    return candidates[0] / "Comfyui-Anima-Tools"
+def _lora_root():
+    # Only the desktop installer writes this optional mapping. Existing
+    # workspaces with no mapping keep their own LoRA directory.
+    try:
+        paths = json.loads((ROOT / "Runtime/studio-paths.json").read_bytes())
+        folder = Path(paths.get("ANIMA_LORA_DIR", ""))
+        if (folder.is_absolute() and not str(folder).startswith(("\\\\", "//"))
+                and folder.name.casefold() in ("lora", "loras") and folder.is_dir()):
+            return folder.resolve()
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+    return ROOT / "LoRA"
 
 
-TOOLS = find_node()
-LORAS = ROOT / "LoRA"
+LORAS = _lora_root()
 BASE = ROOT / "Models/diffusion_models/anima-base-v1.0.safetensors"
 
 def show_in_explorer(path, *, select=True):
@@ -94,11 +94,21 @@ def compatible(path, size, updated):
             specific |= module.startswith(("blocks.", "llm_adapter."))
     return specific and not (weights.keys()-known)
 
-def available():
+def available(names=None):
+    """Scan the whole directory for the picker, only referenced paths when binding."""
+    root = LORAS.resolve()
+    if names is None:
+        candidates = sorted(LORAS.rglob("*.safetensors"))
+    else:
+        # The picker and saved metadata use canonical, relative POSIX names.
+        candidates = (LORAS / name for name in names
+                      if isinstance(name, str) and name.lower().endswith(".safetensors")
+                      and not any(ch in name for ch in (":", "\\", "\0"))
+                      and not set(name.split("/")).intersection(("", ".", "..")))
     files = []
-    for path in sorted(LORAS.rglob("*.safetensors")):
+    for path in candidates:
         try:
-            if not path.resolve().is_relative_to(LORAS.resolve()) or not path.is_file():
+            if not path.resolve().is_relative_to(root) or not path.is_file():
                 continue
             stat = path.stat()
             if compatible(path, stat.st_size, stat.st_mtime_ns):
@@ -133,18 +143,59 @@ def parse_seed(value):
     return int(seed_text(value))
 
 
+NATIVE_LORA = "LoraLoaderModelOnly"
+
+
+def _model_chain(graph):
+    """Read the Studio template from the sampler back to its unmodified model."""
+    samplers = [n["inputs"] for n in graph.values() if n.get("class_type") in ("KSampler", "AnimaStudioKSampler")]
+    if len(samplers) != 1:
+        raise ValueError("多 LoRA 工作流需要一个采样器。")
+    sampler = samplers[0]
+    link = sampler.get("model")
+    chain = {}
+    while isinstance(link, list) and len(link) == 2 and str(link[0]) in graph:
+        key = str(link[0])
+        node = graph[key]
+        kind = node.get("class_type")
+        if kind not in (NATIVE_LORA, "AnimaMultiLoraLoader"):
+            preset = [row for group in reversed(chain.values()) for row in group]
+            return sampler, link, chain.keys(), preset
+        if key in chain or link[1] != 0:
+            break
+        inputs = node["inputs"]
+        if kind == NATIVE_LORA:
+            chain[key] = [dict(name=inputs["lora_name"].replace("\\", "/"), enabled=True,
+                               strength_model=inputs["strength_model"])]
+        else:
+            # Pre-native saved templates stay untouched on disk.
+            entries = json.loads(inputs["lora_list_json"])
+            if not isinstance(entries, list):
+                raise ValueError("旧工作流的 LoRA 列表无效。")
+            chain[key] = entries
+        link = inputs.get("model")
+    raise ValueError("请检查工作流的模型连接。")
+
+
+def preset_loras(workflow):
+    return _model_chain(workflow)[3]
+
+
 def bind_loras(workflow, mode, supplied):
     if mode == "base":
         if supplied:
             raise ValueError("请切换到「自定义组合」使用 LoRA。")
         return []
-    node = workflow["27"]["inputs"]
     if mode == "turbo" and supplied:
         raise ValueError("快速模式使用官方 Turbo 预设。请在自定义组合中调节。")
-    entries = supplied if mode == "custom" and supplied is not None else json.loads(node["lora_list_json"])
+    sampler, model, chain, preset = _model_chain(workflow)
+    entries = supplied if mode == "custom" and supplied is not None else preset
     if not isinstance(entries, list):
         raise ValueError("LoRA 列表无效。")
-    allowed, used, output = set(available()), set(), []
+    if mode == "turbo" and not entries:
+        raise ValueError("快速工作流缺少 Turbo 权重。")
+    allowed = set(available(entry.get("name") for entry in entries if isinstance(entry, dict))) if entries else set()
+    used, output = set(), []
     for entry in entries:
         if not isinstance(entry, dict):
             raise ValueError("无效的 LoRA 选项。")
@@ -161,5 +212,28 @@ def bind_loras(workflow, mode, supplied):
         if type(enabled) is not bool or not math.isfinite(weight) or abs(weight) > MAX_LORA_WEIGHT:
             raise ValueError(f"请检查 LoRA 开关和权重（-{MAX_LORA_WEIGHT} 至 {MAX_LORA_WEIGHT}）。")
         output.append(dict(name=name, enabled=enabled, strength_model=weight))
-    node["lora_list_json"] = json.dumps(output, ensure_ascii=False)
+    # Never leave a disconnected plugin node or silently change a second branch.
+    for key, node in workflow.items():
+        if key in chain:
+            continue
+        for field, link in node.get("inputs", {}).items():
+            if node["inputs"] is sampler and field == "model":
+                continue
+            if isinstance(link, list) and len(link) == 2 and str(link[0]) in chain:
+                raise ValueError("该 LoRA 同时连接了其他节点，请使用独立的采样链。")
+    for key in chain:
+        del workflow[key]
+    next_id = 27
+    for row in output:
+        if not row["enabled"] or not row["strength_model"]:
+            continue
+        while str(next_id) in workflow:
+            next_id += 1
+        # ComfyUI validates against its platform's relative filenames, while
+        # Studio's portable metadata always uses forward slashes.
+        inputs = dict(model=model, lora_name=os.path.normpath(row["name"]), strength_model=row["strength_model"])
+        workflow[str(next_id)] = dict(class_type=NATIVE_LORA, inputs=inputs)
+        model = [str(next_id), 0]
+        next_id += 1
+    sampler["model"] = model
     return output

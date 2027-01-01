@@ -14,7 +14,6 @@ import threading
 import time
 import zipfile
 
-BASE_MARK = re.compile(r"@@ANIMA_BASE (\d+) (\d+)\n?")
 PROGRAM = re.compile(r"PromptStudio/(?:app\.py|requirements\.txt|anima_studio/[a-z_][a-z0-9_]*\.py|static/(?:[a-z][a-z0-9_-]*\.(?:js|css|html)|anima\.svg))")
 VERSION_FILE = "PromptStudio/anima_studio/studio_release.py"
 INDEX = "PromptStudio/static/index.html"
@@ -56,31 +55,10 @@ def target(root, name):
     return path
 
 
-def render(archive, prefix, path, entry, original):
-    if "base" in entry:
-        if set(entry) != {"base", "sha256"} or entry["base"] != path.removeprefix("PromptStudio/"):
-            raise ValueError("上游文件引用不匹配。")
-        return original[entry["base"]]
-    source = entry["file"]
-    if source not in {"src/" + path, "changes/" + path + ".part"}:
-        raise ValueError("源码路径不匹配。")
-    text = normalized(archive.read(prefix + source))
-    if "lines" not in entry:
-        return text
-    lines = original[entry["lines"]].splitlines(True)
-    chunks, length = [], 0
-    for line in text.splitlines(True):
-        match = BASE_MARK.fullmatch(line)
-        if match:
-            left, right = map(int, match.groups())
-            if not 0 <= left < right <= len(lines):
-                raise ValueError("升级包引用的上游行号无效。")
-            line = "".join(lines[left:right])
-        length += len(line)
-        if length > 4_000_000:
-            raise ValueError("组装文件超出限制。")
-        chunks.append(line)
-    return "".join(chunks)
+def render(archive, prefix, path, entry):
+    if set(entry) != {"file", "sha256"} or entry["file"] != "src/" + path:
+        raise ValueError("更新包中的程序路径不匹配。")
+    return normalized(archive.read(prefix + entry["file"]))
 
 
 def prepare(root, current, info, stream):
@@ -113,17 +91,8 @@ def prepare(root, current, info, stream):
             raise ValueError("升级包的目录或大小异常。")
         manifest = archive.read(prefix + "assembly.json")
         new = json.loads(manifest)
-        if new["version"] != tag or new["commit"] != old["commit"] or new["base"] != old["base"]:
-            raise ValueError("此版本需要更换上游基础文件，请先查看发布说明。")
-        original = {}
-        for key, checksum in old["base"].items():
-            path = installed.parent / "base" / key
-            if not path.resolve().is_relative_to(installed.parent / "base"):
-                raise ValueError("基础文件路径无效。")
-            text = normalized(path.read_bytes())
-            if digest(text.encode()) != checksum:
-                raise ValueError("上游基础文件已变化，停止自动安装。")
-            original[key] = text
+        if new.get("version") != tag or new.get("format") != 2:
+            raise ValueError("请使用与发布版本一致的独立安装包。")
         oldfiles, newfiles = old["files"], new["files"]
         if (not isinstance(newfiles,dict) or len(newfiles)>512 or
                 any(not name.startswith("Scripts/test_") for name in oldfiles.keys()-newfiles.keys())):
@@ -131,17 +100,21 @@ def prepare(root, current, info, stream):
         for name, entry in newfiles.items():
             prev = oldfiles.get(name, {})
             if not PROGRAM.fullmatch(name):
-                # Tests and examples are not part of the running application.
+                # New installations use native templates. Existing user workflows
+                # are read in either format and never overwritten by an update.
+                if name in {"Workflows/custom.json", "Workflows/turbo.json", "extra_model_paths.yaml",
+                            "PromptStudio/prompt.txt"}:
+                    continue
                 if not name.startswith("Scripts/") and entry != prev:
                     raise ValueError("此版本需要更新程序目录以外的文件，请查看发布说明。")
                 continue
             if prev.get("sha256") == entry["sha256"]:
-                continue  # Preserve local variants of unchanged upstream files.
+                continue  # Preserve local variants of unchanged files.
             dest = target(root, name)
-            body = render(archive, prefix, name, entry, original)
+            body = render(archive, prefix, name, entry)
             content = body.encode()
             if digest(content) != entry["sha256"]:
-                raise ValueError("组装结果校验失败。")
+                raise ValueError("更新内容校验失败。")
             if name.endswith(".py"):
                 compile(body, name, "exec")
             if name == VERSION_FILE and f'VERSION = "{tag}"' not in body:

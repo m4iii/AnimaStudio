@@ -6,9 +6,9 @@
 
 用中英文搜索素材，点选标签组合提示词，再从图库复用参数，对比不同画风。
 
-[**下载 v0.1.1 正式版**][package]　·　[首次安装](#首次安装)　·　[相关项目](#相关项目)　·　[致谢](#资料来源与致谢)　·　[版本记录](CHANGELOG.md)
+[**下载项目 ZIP**][package]　·　[首次安装](#首次安装)　·　[相关项目](#相关项目)　·　[致谢](#资料来源与致谢)　·　[版本记录](CHANGELOG.md)
 
-基于 [amarara69 / AnimaPromptStudio][upstream] 开发，多 LoRA 支持来自 [nregret / Comfyui-Anima-Tools][tools]。
+独立运行的网页工作台，连接本机 [ComfyUI][comfy]。一个安装包即可配置 Studio。
 
 </div>
 
@@ -31,84 +31,38 @@
 
 ## 首次安装
 
-适用于 **Windows 10 / 11、Python 3.12**。先启动 [ComfyUI][comfy-docs]，确认能选到 [Anima 的三个模型文件](#模型和可选组件)。安装工具会在本机查找服务、节点和模型，并为 Studio 创建独立的 Python 环境。
+适用于 **Windows 10 / 11 和 Python 3.12**。电脑上需要已有 [ComfyUI][comfy-docs] 和 [Anima 的三个模型文件](#模型和可选组件)。本说明适用于带 `resources/tags` 的独立源码包。[v0.1.1 正式包](https://github.com/m4iii/AnimaStudio/blob/v0.1.1/README.md) 请参阅该版说明。
 
-### 1. 解压两个 ZIP
+1. **启动 ComfyUI。** 保持目标实例运行，安装器就能读取它的端口和模型列表。
+2. **解压 AnimaStudio，双击 `Install.cmd`。** 安装器会在解压目录旁创建 `MyStudio`，配置模型、LoRA 目录和独立的 Python 环境。无需另行下载 AnimaPromptStudio、安装自定义节点或打开 Manager。
+3. **双击 `MyStudio\Start_Studio.cmd`。** 在浏览器打开终端显示的本机地址，通常是 [127.0.0.1:7862](http://127.0.0.1:7862)。以后启动 ComfyUI 和这个脚本即可。
 
-| 文件 | 解压后怎么放 |
-| --- | --- |
-| [AnimaStudio v0.1.1 正式包][package] | 保留 `AnimaStudio-v0.1.1` 文件夹，里面有 `Install.cmd` |
-| [AnimaPromptStudio 上游源码 ZIP][base-zip] | 把含 `app.py` 的文件夹改名为 `Upstream`，放在上一个文件夹旁边 |
-
-正式包只提供增强代码和安装工具。安装时会校验[指定版本的上游源码][base]，并读取其中的六份基础词表。已有对应版本的干净源码可以直接复用。
-
-```text
-D:\AI\
-├── AnimaStudio-v0.1.1\
-│   ├── Install.cmd
-│   └── src\
-├── Upstream\
-│   ├── app.py
-│   └── data\anima_tools\
-└── MyStudio\                安装后才会出现，无需手动创建
-```
-
-### 2. 检查环境并安装
-
-**使用 main 分支源码时**，双击 `Install.cmd` 即可。安装器优先使用本地 `wheels`，缺包时通过 DirectFetch 和 FlowWatch 核验直连并从 PyPI 获取。已有 `MyStudio` 时会更新程序，保留作品和设置。离线安装可提前按[完整依赖清单](requirements.txt)准备 `.whl` 文件。
-
-**使用 v0.1.1 正式包时**，在含 `Install.cmd` 的文件夹打开 PowerShell。已有适用的 Python 依赖包时，把 `.whl` 文件放进 `wheels` 目录并跳过下一条命令。否则，确认可以直连 PyPI 后运行以下命令。
-
-```powershell
-py -3.12 -m pip download --only-binary=:all: --dest .\wheels -r .\src\PromptStudio\requirements.txt
-```
-
-运行只读检查。确认「上游校验」「基础词表」「离线依赖」都显示了路径，并核对 ComfyUI 端口。
-
-```powershell
-.\Install.cmd --check --base ..\Upstream
-```
-
-确认后运行安装。安装工具会在同级新建 `MyStudio`，从 `wheels` 离线安装依赖。若 `MyStudio` 已存在，请用 `--out` 指定另一个新目录。
-
-```powershell
-.\Install.cmd --base ..\Upstream
-```
-
-### 3. 启动 Studio
-
-双击 `MyStudio\Start_Studio.cmd`，打开终端显示的地址，通常是 [127.0.0.1:7862](http://127.0.0.1:7862)。以后分别启动 ComfyUI 和这个脚本即可，无需再运行安装程序。
+随包提供六份基础词表。缺少的 Python 依赖和三份社区扩展词库会优先从本机缓存补齐，再尝试校验并直连下载。扩展词库暂时不可用时，仍能使用基础词表。关闭 Studio 后再次运行 `Install.cmd` 可补装缺失词库，保留工作区里的个人文件。
 
 <details>
-<summary><strong>没有识别到 ComfyUI、端口被占用，或安装提示缺少依赖？</strong></summary>
+<summary><strong>环境检查、自定义路径与离线安装</strong></summary>
 
-| 检查结果 | 处理方式 |
+在 `Install.cmd` 所在目录打开 PowerShell。运行 `.\Install.cmd --check` 可查看检测结果，不写入工作区。
+
+| 情况 | 处理方法 |
 | --- | --- |
-| 找到多个 ComfyUI 或服务离线 | 启动目标实例。`--comfy` 指向含 `main.py` 的目录，`--comfy-port` 指定它的 API 端口 |
-| 找不到上游源码或词表 | 确认 `Upstream` 内直接可见 `app.py`。用 `--base` 指定源码，用 `--tags` 指定兼容的六份 JSON 所在目录 |
-| 模型未识别 | 查看[模型清单](#模型和可选组件)。用 `--models` 指定模型根目录，在 ComfyUI 中确认能选到相应文件 |
-| Studio 端口被占用 | 默认从 7862 开始尝试空闲端口，也可以用 `--studio-port` 指定 |
-| 只显示「程序已组装」 | 准备好离线依赖后执行下方补装命令，保留已组装的目录 |
-
-**自定义安装路径**（请替换示例路径和端口）
+| 有多套 ComfyUI | 用 `--comfy` 指向含 `main.py` 的目录，`--comfy-port` 指定服务端口 |
+| 模型位于其他目录 | 确认 ComfyUI 已能选到三个模型。可用 `--models` 指定模型根目录 |
+| 改安装位置或网页端口 | 用 `--out` 指定工作区，`--studio-port` 指定网页端口。默认从 7862 开始寻找空闲端口 |
+| 网络不可用 | 将符合[依赖清单](requirements.txt)的 Windows Python 3.12 二进制包放到 `wheels` 文件夹，运行 `.\Install.cmd --offline` |
+| 已有扩展词库 | 可将 `qianteng.json`、`raven.json`、`composition_style.json` 放入工作区的 `Datasets/extensions`。新装时也可用 `--libraries` 指定独立数据目录 |
 
 ```powershell
-.\Install.cmd --base ..\Upstream --comfy D:\AI\ComfyUI --comfy-port 8188 --out D:\AI\MyStudio --wheels D:\AI\wheels
+.\Install.cmd --comfy D:\AI\ComfyUI --comfy-port 8188 --out D:\AI\MyStudio
 ```
 
-**给已组装的工作区补装依赖**
-
-```powershell
-.\Install.cmd --dependencies ..\MyStudio --wheels .\wheels
-```
-
-本机路径保存在 `MyStudio\Runtime\studio-paths.json`。修改服务器地址或端口前请备份 `MyStudio\PromptStudio\config.json`，服务仅供本机访问。
+本机路径保存在 `MyStudio\Runtime\studio-paths.json`，服务地址保存在 `MyStudio\PromptStudio\config.json`。安装器不会改写 ComfyUI 的安装目录或下载模型权重。
 
 </details>
 
 ### 卸载 Studio，保留个人数据
 
-用 `main` 分支的 `Install.cmd` 新装或更新后，先退出 Studio，再双击工作区里的 `Uninstall.cmd`。核对目录后输入 `Y` 并回车，直接回车可取消。只想预览时，在工作区运行 `.\Uninstall.cmd --dry-run`。
+先退出 Studio，再双击工作区里的 `Uninstall.cmd`。核对目录后输入 `Y` 并回车，直接回车可取消。只想预览时，在工作区运行 `.\Uninstall.cmd --dry-run`。
 
 卸载会保留**模型、LoRA、图库、个人配置、工作流、词库和备份**，也不会改动 ComfyUI。只移除安装清单中未改动的程序文件，以及由安装器创建且未改动的独立 Python 环境。以后用 `Install.cmd` 装回原目录，就能继续使用保留的数据。
 
@@ -133,18 +87,18 @@ py -3.12 -m pip download --only-binary=:all: --dest .\wheels -r .\src\PromptStud
 <details>
 <summary><strong>配置多 LoRA、Turbo 和 Civitai 下载</strong></summary>
 
-1. 将 [Comfyui-Anima-Tools 3.4.2][node] 安装到 ComfyUI 的 `custom_nodes`，重启 ComfyUI。建议在安装 Studio 前完成，检查结果中的「多 LoRA 节点」应为「已注册」。若需手动指定节点，在安装命令中用 `--tools` 指向可信的插件目录，Studio 会加载其中的管理器模块。
-2. 将兼容 Anima 的 LoRA 放在 `MyStudio\LoRA`。如果 ComfyUI 看不到它们，请在 ComfyUI 原有启动命令后加上 `--extra-model-paths-config "D:\AI\MyStudio\extra_model_paths.yaml"`，按实际路径修改后重启。
+1. **当前源码版**内置 LoRA 文件索引和下载记录。生成时，Studio 按列表顺序为每个启用且权重非零的 LoRA 串联一个 ComfyUI 原生 `LoraLoaderModelOnly` 节点。无需安装额外节点。使用旧版工作流时，Studio 在提交前转换节点，保留原文件。
+2. 将兼容的 LoRA 放到安装器显示的 LoRA 目录。安装器优先使用 ComfyUI 已映射的目录。若使用备用目录 `MyStudio\LoRA` 且 ComfyUI 看不到它们，请在 ComfyUI 原有启动命令后加上 `--extra-model-paths-config "D:\AI\MyStudio\extra_model_paths.yaml"`，按实际路径修改后重启。
 3. 「快速生成 · Turbo」还需要 [CircleStone Labs 的加速权重][loras] `anima-turbo-lora-v0.2.safetensors`。
 4. 部分 [Civitai](https://civitai.com/) 资源需要授权。在「LoRA 管理器 → 密钥管理」中添加或删除本机凭据。请勿把密钥写入仓库、截图或问题反馈。
 
 </details>
 
 <details>
-<summary><strong>在线更新、预览图与本地词库</strong></summary>
+<summary><strong>在线更新和远程下载</strong></summary>
 
-- 安装工具会在常用目录和 PATH 查找 DirectFetch、[FlowWatch][flow]。在线更新和远程下载需要这两个工具，发布包不含它们。也可以在启动前设置 `ANIMA_DIRECT_FETCH`、`ANIMA_FLOWWATCH`，指定各自的可执行文件路径。无法核实直连时，请到 [Releases][releases] 查看版本。
-- 如果已在本机准备好获授权的扩展词库，可以在启动 Studio 前设置 `ANIMA_ENABLE_LOCAL_LIBRARIES=1`。部分中文对照、预览图和画师统计依赖本地资料。缺少这些数据时，仍可输入英文提示词生成。
+- 安装工具会在常用目录和 PATH 查找 DirectFetch、[FlowWatch][flow]。运行中的 Studio 检查更新和下载远程资源需要这两个工具，发布包不含它们。也可以在启动前设置 `ANIMA_DIRECT_FETCH`、`ANIMA_FLOWWATCH`，指定各自的可执行文件路径。无法核实直连时，请到 [Releases][releases] 查看版本。
+- 安装期间若未配置这两个工具，安装器会检查 Windows 物理网卡和目标路由。无法确认直连时会停止对应下载，可以使用离线包。
 
 </details>
 
@@ -154,16 +108,16 @@ py -3.12 -m pip download --only-binary=:all: --dest .\wheels -r .\src\PromptStud
 
 | 项目 | 与 AnimaStudio 的关系 |
 | --- | --- |
-| [amarara69 / AnimaPromptStudio][upstream] | 原版提示词工作台和基础词表。本项目在[固定提交][base]上扩展了素材检索、随机搭配、图库和 LoRA 管理 |
-| [ComfyUI][comfy] · [官方文档][comfy-docs] | 在本机运行工作流，向 Studio 返回进度和生成结果 |
+| [amarara69 / AnimaPromptStudio][upstream] | 感谢[原版工作台][base]为本项目早期开发提供基础，尤其是提示词编辑与素材选择的交互思路。当前版本独立安装、运行和更新 |
+| [ComfyUI][comfy] · [官方文档][comfy-docs] | 在本机运行工作流，通过原生节点加载 LoRA，向 Studio 返回进度和生成结果 |
 | [CircleStone Labs / Anima][anima] · [官方 LoRA][loras] | 提供基础模型、文本编码器、VAE 和可选加速权重 |
-| [nregret / Comfyui-Anima-Tools][tools] | 提供 `AnimaMultiLoraLoader` 节点。管理器复用该项目的 LoRA 索引和下载任务模块 |
 
 ## 资料来源与致谢
 
 感谢下列作者和社区。这里列出的是功能和数据出处，首次安装无需逐项下载。
 
-- **角色与画师**　[AnimaDex](https://github.com/zetaneko/AnimaDex) 为 Anima Tools 的角色库和分类筛选提供了设计参考。[Anima Style Explorer](https://anima.mooshieblob.com/) 提供画师名单和画风样图，Studio 通过 [AnimaTags-DB](https://github.com/nregret/AnimaTags-DB) 查找预览。
+- **基础词表**　画师、角色、角色官方资料、服装、场景与动作六份表从 Comfyui-Anima-Tools 的公开数据转换而来。[数据来源与许可](resources/NOTICE.md) 中列出了对应版本。
+- **角色与画师**　[Anima Style Explorer](https://anima.mooshieblob.com/) 提供画师名单和画风样图，Studio 通过 [AnimaTags-DB](https://github.com/nregret/AnimaTags-DB) 查找预览。想了解角色数据库和多维筛选，也可以参考 [AnimaDex](https://github.com/zetaneko/AnimaDex)。
 - **词条与翻译**　[danbooru-tags-data-zh](https://github.com/amenorira/danbooru-tags-data-zh) 用于中文对照。[danbooru-tag-list](https://github.com/BetaDoggo/danbooru-tag-list/releases/tag/Model-Tags) 的 `anima-1.0.csv` 用于核对服饰词条。
 - **画师常见标签**　[sd-webui-artist-mixer 的离线索引](https://github.com/MnemosyneRin/sd-webui-artist-mixer/releases/tag/v1.0.0) 提供 Danbooru 作品标签统计。
 - **服装与作品画风**　[Dressing-doll](https://github.com/nregret/Dressing-doll) 提供服装标签与配图参考。[Bangumi](https://bgm.tv/) 的作品条目用于匹配游戏和动漫封面。封面仅供浏览。
@@ -171,38 +125,24 @@ py -3.12 -m pip download --only-binary=:all: --dest .\wheels -r .\src\PromptStud
 
 ## 开发与许可
 
-<details>
-<summary><strong>源码结构、离线组装与发版检查</strong></summary>
-
-[`src/`](src/) 存放新增文件，[`changes/`](changes/) 存放改动片段。[`assembly.json`](assembly.json) 记录上游版本和校验值。以下命令只组装程序，虚拟环境和启动方式需自行配置。
+[`src/`](src/) 包含 Studio 完整程序和工作流。[`assembly.json`](assembly.json) 记录文件清单与校验值，[`resources/catalogs.json`](resources/catalogs.json) 记录词库来源、条数与摘要。仅需在本机组装一份程序时，运行 `python assemble.py --out ..\StudioTest`。需要独立环境和启动脚本时使用 `Install.cmd`。
 
 ```powershell
-python assemble.py --base ..\Upstream --out ..\MyStudio
+python -m unittest test_deploy test_uninstall test_standalone
+python release.py --preview --out dist
 ```
 
-发版前同步更新 `assembly.json`、`studio_release.py`、`index.html.part` 和 [CHANGELOG.md](CHANGELOG.md)。审核改动后运行测试并在独立目录验证生成的 ZIP。
+`--preview` 仅在本机生成试用 ZIP。审核源码变更后可加 `--refresh` 刷新文件校验值。正式打包前同步更新 `assembly.json`、`studio_release.py`、`index.html` 与 [CHANGELOG.md](CHANGELOG.md) 中的版本号。正式附件命名为 `AnimaStudio-v0.x.y.zip`。
 
-```powershell
-python -m unittest test_deploy
-python release.py --base ..\Upstream --refresh
-```
+[MIT 许可](LICENSE) 适用于本项目作者编写的代码与文档。第三方资料与模型的来源见 [NOTICE.md](NOTICE.md)。
 
-发布附件命名为 `AnimaPromptStudio-v0.x.y.zip`。预发布版本使用 `-alpha.N` 或 `-beta.N` 后缀，并在 GitHub 标记为 Pre-release。
-
-</details>
-
-[MIT 许可](LICENSE) 适用于本项目的新增代码与文档。上游程序、模型及第三方资料的许可范围见 [NOTICE.md](NOTICE.md)。
-
-[package]: https://github.com/m4iii/AnimaStudio/releases/download/v0.1.1/AnimaPromptStudio-v0.1.1.zip
+[package]: https://github.com/m4iii/AnimaStudio/archive/refs/heads/main.zip
 [releases]: https://github.com/m4iii/AnimaStudio/releases
 [upstream]: https://github.com/amarara69/AnimaPromptStudio
 [base]: https://github.com/amarara69/AnimaPromptStudio/tree/9b034218a5f8cae3eca4eaedafd74bc54e9b2c81
-[base-zip]: https://github.com/amarara69/AnimaPromptStudio/archive/9b034218a5f8cae3eca4eaedafd74bc54e9b2c81.zip
 [comfy]: https://github.com/Comfy-Org/ComfyUI
 [comfy-docs]: https://docs.comfy.org/
 [anima]: https://huggingface.co/circlestone-labs/Anima
 [weights]: https://huggingface.co/circlestone-labs/Anima/tree/main/split_files
 [loras]: https://huggingface.co/circlestone-labs/Anima-Official-LoRAs
-[tools]: https://github.com/nregret/Comfyui-Anima-Tools
-[node]: https://github.com/nregret/Comfyui-Anima-Tools/tree/0aeab65241893d9783946892c8b215f09f96ab27
 [flow]: https://github.com/m4iii/FlowWatch

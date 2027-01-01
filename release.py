@@ -7,9 +7,11 @@ import re
 import tempfile
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 from assemble import HERE, inside, read, digest, materialize, entries
+from setup_catalogs import NAMES, tag_bytes
 
 ROOT_FILES = ("README.md", "CHANGELOG.md", "LICENSE", "NOTICE.md", ".gitignore", ".gitattributes",
-              "assemble.py", "assembly.json", "release.py", "Install.cmd", "deploy.py",
+              "assemble.py", "assembly.json", "release.py", "Install.cmd", "deploy.py", "setup_catalogs.py",
+              "resources/catalogs.json", "resources/NOTICE.md", "test_standalone.py",
               "Uninstall.cmd", "uninstall.py", "test_uninstall.py",
               "test_deploy.py", "requirements.txt", "migration-0.1.0.json", "docs/images/studio.png", "docs/images/loras.png")
 VERSION = re.compile(r"v(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){2}(?:-(?:alpha|beta)\.(?:0|[1-9][0-9]{0,4}))?")
@@ -20,14 +22,18 @@ JSON_FILES = {"Workflows/base.json", "Workflows/custom.json", "Workflows/turbo.j
 
 def inputs(recipe):
     paths = set(ROOT_FILES)
+    for name in NAMES:
+        tag_bytes(name)
+        paths.add("resources/tags/" + name + ".json")
     for dest, entry in entries(recipe):
         if "file" not in entry:
             continue
         path = entry["file"]
-        if path not in {"src/"+dest, "changes/"+dest+".part"}:
+        if path != "src/"+dest:
             raise ValueError("未识别的源文件路径 " + path)
         if not (dest in JSON_FILES or dest in {"PromptStudio/config.json.example",
-                                               "PromptStudio/requirements.txt", "extra_model_paths.yaml"} or
+                                               "PromptStudio/requirements.txt", "PromptStudio/prompt.txt",
+                                               "extra_model_paths.yaml"} or
                 dest == "PromptStudio/app.py" or
                 re.fullmatch(r"(Scripts|PromptStudio/(anima_studio|static))/[\w.-]+\.(py|css|js|html|svg)", dest)):
             raise ValueError("请先审核新增文件 " + dest)
@@ -37,8 +43,8 @@ def inputs(recipe):
 
 def main():
     parser = argparse.ArgumentParser(description="复核版本号和源文件，再生成可复现的公开 ZIP")
-    parser.add_argument("--base", type=Path, required=True, help="干净的上游源码目录")
     parser.add_argument("--out", type=Path, default=HERE.parent / "dist")
+    parser.add_argument("--preview", action="store_true", help="只生成本地试用包，和正式附件分开命名")
     parser.add_argument("--refresh", action="store_true", help="开发时按已审核的源码刷新组装校验值")
     args = parser.parse_args()
     recipe = json.loads((HERE / "assembly.json").read_bytes())
@@ -48,7 +54,7 @@ def main():
     paths = inputs(recipe)
     with tempfile.TemporaryDirectory() as tmp:
         built = Path(tmp).resolve()
-        materialize(args.base.resolve(), built, recipe, refresh=args.refresh)
+        materialize(built, recipe, refresh=args.refresh)
         studio = built / "PromptStudio"
         if ('VERSION = "'+tag+'"') not in read(studio/"anima_studio/studio_release.py"):
             parser.error("服务端版本不一致")
@@ -67,10 +73,11 @@ def main():
         (HERE/"assembly.json").write_text(json.dumps(recipe, ensure_ascii=False, indent=2)+"\n",
                                           encoding="utf-8", newline="\n")
     args.out.mkdir(parents=True, exist_ok=True)
-    target = args.out / f"AnimaPromptStudio-{tag}.zip"
+    name = "AnimaStudio-Standalone" if args.preview else f"AnimaStudio-{tag}"
+    target = args.out / f"{name}.zip"
     with ZipFile(target, "x") as archive:
         for path in paths:
-            header = ZipInfo(f"AnimaStudio-{tag}/{path}")
+            header = ZipInfo(f"{name}/{path}")
             header.external_attr = 0o100644 << 16
             header.compress_type = ZIP_DEFLATED
             source = inside(HERE, path)

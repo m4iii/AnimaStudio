@@ -1,9 +1,7 @@
-"""Studio adapter for the local Anima Tools LoRA manager and its ComfyUI loader."""
+"""Studio LoRA catalog, verified local installs and download workers."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
-from functools import lru_cache
 import hashlib
-import importlib.util
 import json
 import os
 from pathlib import Path
@@ -14,31 +12,22 @@ import threading
 import time
 import unicodedata
 from urllib.parse import urlencode, urlsplit, parse_qsl
-import uuid
 
 from flask import jsonify, request, send_file
 
 from . import local_controls as controls
+from .lora_library import LoRALibrary
+from .lora_downloads import DownloadHistory
 from .civitai_credential import CivitaiCredential, CredentialError
 from .civitai_direct import DirectError, checked_api_key, fetch
-from .civitai_previews import UUID, clash_thumbnail, download_thumbnail, image_mime, preview_urls
+from .civitai_previews import UUID, download_thumbnail, image_mime, preview_urls
 
-UPSTREAM = controls.TOOLS / "lora_manager/backend"
 DATA = controls.ROOT / "Datasets/Civitai"
 SITE = "https://civitai.red"
 TYPES = {"style","artist","any"}
 SORTS = {"downloads":"Most Downloaded", "newest":"Newest", "rating":"Highest Rated"}
 HASH = re.compile(r"[0-9a-f]{64}")
 GENERIC = set("abstract anime anima artist artwork art artists anime manga illustration painting digital watercolor sketch ink color colour style styles concept character girl woman man boy game design light dark line realistic detail detailer fantasy original model base lora pastel cute black red blue white green pink quality highres".split())
-
-
-def upstream(name):
-    # Load the two standalone backend modules. Importing the plugin entry point
-    # would register a second ComfyUI server and its unguarded network client.
-    spec = importlib.util.spec_from_file_location("anima_manager_"+name, UPSTREAM/(name+".py"))
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 def clean(value,n=160):
@@ -53,11 +42,6 @@ def norm(value):
 def digest(path):
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
-
-
-@lru_cache(maxsize=512)
-def installed_digest(path,size,updated):
-    return digest(path)
 
 
 class Artists:
@@ -165,8 +149,8 @@ class Hub:
         self.photos=root/"images"
         self.photos.mkdir(parents=True,exist_ok=True)
         self.artists=Artists(tags)
-        self.library=upstream("library").LibraryIndex(ttl_seconds=30)
-        self.jobs=upstream("downloads").DownloadJobStore(str(root/"jobs.json"))
+        self.library=LoRALibrary(loras, controls.available, digest)
+        self.jobs=DownloadHistory(root/"jobs.json")
         self.pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix="AnimaLoRA")
         self.lock=threading.RLock()
         self.stripes=[threading.Lock() for _ in range(29)]
@@ -180,17 +164,6 @@ class Hub:
                 CREATE TABLE IF NOT EXISTS queries (token TEXT PRIMARY KEY, result TEXT, added INTEGER);
             """)
 
-    def installed(self,force=False,names=None):
-        def scan():
-            result={}
-            for name in (controls.available() if names is None else names):
-                path=self.loras/name
-                if path.is_file():
-                    stat=path.stat()
-                    result[installed_digest(path,stat.st_size,stat.st_mtime_ns)]=name
-            return result
-        return self.library.get(scan,force=force)
-
     def lookup(self,key):
         with closing(sqlite3.connect(self.db)) as con:
             row=con.execute("SELECT data FROM files WHERE key=?",(key,)).fetchone()
@@ -199,8 +172,8 @@ class Hub:
         return json.loads(row[0])
 
     def local_path(self,name):
-        # Explorer accepts only a file from the fresh, compatible local inventory.
-        if not isinstance(name,str) or name not in controls.available():
+        # Recheck just this file, even if the picker still has a cached inventory.
+        if not isinstance(name,str) or name not in controls.available([name]):
             raise ValueError("未找到这份 LoRA，请刷新已安装列表。")
         path=(self.loras/name).resolve()
         if not path.is_relative_to(self.loras.resolve()) or path.suffix.lower()!=".safetensors" or not path.is_file():
@@ -222,16 +195,12 @@ class Hub:
             raise ValueError("本地样图与记录不一致。")
         return photo,kind,info
 
-    def local_details(self,names):
+    def local_details(self,inventory):
         result={}
-        for name in names:
-            path=(self.loras/name).resolve()
-            if not path.is_relative_to(self.loras.resolve()) or not path.is_file():
-                continue
+        for name,entry in inventory.files.items():
+            sha=entry.sha
+            detail=result[name]=dict(path=str(entry.path),size=entry.size)
             try:
-                stat=path.stat()
-                sha=installed_digest(path,stat.st_size,stat.st_mtime_ns)
-                detail=result[name]=dict(path=str(path),size=stat.st_size)
                 if not (self.root/"local"/(sha+".json")).is_file():
                     continue
                 _,_,info=self.local_photo(sha)
@@ -245,7 +214,7 @@ class Hub:
                 continue
         return result
 
-    def catalog(self,artist="",keys=None):
+    def catalog(self,artist="",keys=None,*,inventory=None):
         if artist and artist not in self.artists.names:
             raise ValueError("无对应画师。")
         with closing(sqlite3.connect(self.db)) as con:
@@ -257,7 +226,7 @@ class Hub:
                 index={k:data for k,data in con.execute("SELECT key,data FROM files WHERE key IN ("+",".join("?" for _ in keys)+")",keys)}
                 rows=[(index[k],) for k in keys if k in index]
             items=[json.loads(d) for (d,) in rows]
-        installed=self.installed()
+        installed=(inventory or self.library.scan()).by_hash
         for item in items:
             item["installed"]=installed.get(item["sha"],"")
             item["reason"]=item["artists"].get(artist,"")
@@ -373,32 +342,20 @@ class Hub:
             if (item.get("base")!="Anima" or str(item["version_id"])!=key.split("-")[0] or
                     item["download"].split("?",1)[0]!=SITE+"/api/download/models/"+str(item["version_id"])):
                 raise ValueError("授权下载地址与所选版本不符，请刷新列表。")
-        with self.lock:
-            previous=self.jobs.snapshot()
-            for job in previous.values():
-                if job["key"]==key and job["status"] in {"pending","downloading","cancelling"}:
-                    return job
-            jid=uuid.uuid4().hex
-            job=dict(id=jid,key=key,name=item["name"],status="pending",total=item["size"],
-                     created_at=int(time.time()),received=0,speed=0,stage="等待直连",used_auth=api_key is not None)
-            if not self.jobs.add_if_capacity(job,{"key":key},max_active=6):
-                raise ValueError("已有 6 项任务，请等待或取消部分任务。")
-            # Job snapshots and retry_payload are persisted. Only the worker gets the credential.
-            self.pool.submit(self.worker,jid,item,api_key)
-            # A retry supersedes only older failures for this exact version/file.
-            self.jobs.remove_finished_many([i for i,j in previous.items()
-                                            if j["key"]==key and j["status"]=="failed"])
-            return job
+        job,created=self.jobs.enqueue(item, authorized=api_key is not None)
+        if created:
+            try:
+                self.pool.submit(self.worker,job["id"],item,api_key)
+            except RuntimeError:
+                self.jobs.finish(job["id"],error="无法启动下载，请重试。")
+                raise ValueError("无法启动下载，请重试。") from None
+        return job
 
     def dismiss(self,ids,failed_only):
         if (not isinstance(ids,list) or not 1<=len(ids)<=150 or
                 any(not isinstance(i,str) or not re.fullmatch("[0-9a-f]{32}",i) for i in ids)):
             raise ValueError("请选择要移除的下载记录。")
-        with self.lock:
-            snapshot=self.jobs.snapshot()
-            states={"failed"} if failed_only else {"failed","completed","cancelled"}
-            selected=[i for i in ids if snapshot.get(i,{}).get("status") in states]
-            return self.jobs.remove_finished_many(selected)
+        return self.jobs.dismiss(ids,failed_only)
 
     def import_file(self,key,stream,length):
         item=self.lookup(key)
@@ -406,8 +363,7 @@ class Hub:
         # filenames, digests, model identifiers or download URLs from the file.
         if not length or length>2*1024**3 or abs(length-item["size"])>65536:
             raise ValueError("文件大小与所选版本不符，请在原页选择相同的 Anima 版本。")
-        if any(j["key"]==key and j["status"] in {"pending","downloading","cancelling"}
-               for j in self.jobs.snapshot().values()):
+        if self.jobs.active(key):
             raise ValueError("该文件正在下载，请先等待或取消。")
         try:
             with tempfile.TemporaryDirectory(dir=self.root) as folder:
@@ -423,12 +379,10 @@ class Hub:
                 name=self.install(src,item)
         except OSError:
             raise ValueError("无法读取或保存文件，请检查本地空间及文件权限。") from None
-        with self.lock:
-            self.jobs.remove_finished_many([i for i,j in self.jobs.snapshot().items()
-                                            if j["key"]==key and j["status"]=="failed"])
+        self.jobs.dismiss([i for i,j in self.jobs.snapshot().items() if j["key"]==key],failed_only=True)
         return name
 
-    def install(self,src,item):
+    def install(self,src,item,*,stop=None):
         if digest(src)!=item["sha"]:
             raise ValueError("SHA-256 与 Civitai 发布值不一致，已拒绝安装。")
         st=src.stat()
@@ -445,7 +399,9 @@ class Hub:
         slug=re.sub(r"[^\w-]+","_",item["name"]).strip("_")[:42] or "LoRA"
         final=dest/f"anima-{item['key']}-{slug}.safetensors"
         with self.lock:
-            name=self.installed(force=True).get(item["sha"])
+            name=self.library.scan(refresh=True).by_hash.get(item["sha"])
+            if stop is not None and stop.is_set():
+                raise DirectError("已取消")
             if name:
                 return name
             # Windows rename is atomic on one drive and refuses an existing target.
@@ -457,7 +413,7 @@ class Hub:
             except FileExistsError:
                 raise ValueError("已存在同名文件，已保留原文件。") from None
             name=final.relative_to(self.loras).as_posix()
-            self.library.invalidate()
+            self.library.installed(name,st,item["sha"])
             meta=dict(source="civitai",downloaded_at=int(time.time()),model_id=item["model_id"],
                       version_id=item["version_id"],type="LORA",base_model="Anima",name=item["name"],
                       version_name=item["version"],creator=item["creator"],trained_words=item["words"],
@@ -471,27 +427,28 @@ class Hub:
             return name
 
     def worker(self,jid,item,api_key=None):
-        stop=self.jobs.cancel_event(jid)
+        stop=self.jobs.claim(jid)
+        if stop is None:
+            return  # Cancelled while waiting for a worker.
         def progress(done,total,speed):
-            self.jobs.update(jid,persist=False,received=done,total=total or item["size"],
-                             speed=speed,stage="DIRECT 下载中" if done else "核验直连并连接源站")
+            self.jobs.progress(jid,"DIRECT 下载中" if done else "核验直连并连接源站",
+                               received=done,total=total or item["size"],speed=speed)
         try:
             if stop.is_set():
                 raise DirectError("已取消")
-            self.jobs.update(jid,status="downloading",stage="检查本地文件")
-            name=self.installed(force=True).get(item["sha"])
+            name=self.library.scan(refresh=True).by_hash.get(item["sha"])
+            if stop.is_set():
+                raise DirectError("已取消")
             if not name:
                 with tempfile.TemporaryDirectory(dir=self.root) as tmp:
                     if api_key:
-                        self.jobs.update(jid,persist=False,stage="核验直连与下载权限")
+                        self.jobs.progress(jid,"核验直连与下载权限")
                     src=self.fetch(item["download"],tmp,maximum=item["size"]+65536,timeout=1800,
                                    notify=progress,cancel=stop,**({"api_key":api_key} if api_key else {}))
                     if stop.is_set():
                         raise DirectError("已取消")
-                    self.jobs.update(jid,stage="核对哈希与 Anima 层尺寸",speed=0)
-                    name=self.install(src,item)
-            self.jobs.update(jid,status="completed",stage="已就绪",filename=name,speed=0,
-                             received=item["size"],completed_at=int(time.time()))
+                    self.jobs.progress(jid,"核对哈希与 Anima 层尺寸")
+                    name=self.install(src,item,stop=stop)
         except Exception as ex:
             msg=str(ex) if isinstance(ex,(DirectError,ValueError)) else "文件处理失败，请检查可用空间、目录权限和网络。"
             if api_key:
@@ -501,9 +458,9 @@ class Hub:
                     msg="Civitai 拒绝下载。请在原页确认账号权限和版本状态。"
                 elif api_key in msg:
                     msg="授权下载未完成，请检查下载权限。"
-            self.jobs.update(jid,status="cancelled" if stop.is_set() else "failed",
-                             error="已取消" if stop.is_set() else msg,reason=getattr(ex,"reason",""),
-                             failed_at=int(time.time()),speed=0)
+            self.jobs.finish(jid,error=msg,reason=getattr(ex,"reason",""))
+        else:
+            self.jobs.finish(jid,filename=name)
 
 
 def register(app,repo):
@@ -553,9 +510,9 @@ def register(app,repo):
         artist=request.args.get("artist","")
         if artist:
             return jsonify(items=manager.catalog(artist=artist))
-        local=controls.available()
-        manager.installed(force=True,names=local)
-        return jsonify(items=manager.catalog(),local=local,local_details=manager.local_details(local))
+        inventory=manager.library.scan(refresh=True)
+        return jsonify(items=manager.catalog(inventory=inventory),local=list(inventory.files),
+                       local_details=manager.local_details(inventory))
 
     @api.get("/local-preview/<sha>")
     def local_preview(sha):
