@@ -6,9 +6,9 @@
   <title>Anima Prompt Studio</title>
   <link rel="icon" href="/static/anima.svg">
   <script src="/static/theme.js?v=4"></script>
-  <link rel="stylesheet" href="/static/workbench.css?v=149">
-  <link rel="stylesheet" href="/static/loras.css?v=13">
-  <link rel="stylesheet" href="/static/studio-release.css?v=3">
+  <link rel="stylesheet" href="/static/workbench.css?v=159">
+  <link rel="stylesheet" href="/static/loras.css?v=15">
+  <link rel="stylesheet" href="/static/studio-release.css?v=4">
 </head>
 <body>
   <svg class="symbol-bank" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" width="0" height="0">
@@ -35,11 +35,13 @@
       <g id="i-left"><path d="m14.5 6-6 6 6 6"/></g>
       <g id="i-right"><path d="m9.5 6 6 6-6 6"/></g>
       <g id="i-down"><path d="m6 9 6 6 6-6"/></g>
+      <g id="i-queue"><path d="M9 5.5H21M9 12H21M9 18.5H21"/><path stroke-width="2.75" d="M3.5 5.5H4M3.5 12H4M3.5 18.5H4"/></g>
       <g id="i-plus"><path d="M5 12h14M12 5v14"/></g>
       <g id="i-minus"><path d="M5 12h14"/></g>
       <g id="i-save-image"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></g>
       <g id="i-close"><path d="M6 6l12 12M6 18 18 6"/></g>
       <g id="i-stop"><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor" stroke="none"/></g>
+      <g id="i-stop-after"><path d="M9 19H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v3"/><circle cx="16.5" cy="16.5" r="5.5"/><path d="M16.5 13.5v3l2 1"/></g>
       <g id="i-check"><path d="m4.5 12.5 5 5 10-11"/></g>
       <g id="i-heart"><path d="M20.2 5.8a5.35 5.35 0 0 0-7.6 0l-.6.6-.6-.6A5.37 5.37 0 0 0 3.8 13.4L12 21l8.2-7.6a5.37 5.37 0 0 0 0-7.6Z"/></g>
       <g id="i-star"><path d="m12 2.6 2.9 6.05 6.68.89-4.85 4.68 1.14 6.61L12 17.68l-5.87 3.15 1.14-6.61-4.85-4.68 6.68-.89Z"/></g>
@@ -314,8 +316,8 @@
           </div>
           <details class="prompt-section" id="tagPanel" open>
             <summary>
-              <span id="selectedTitle">已选标签 <span id="selectedCount">0</span></span>
-              <span id="randomPinsTitle">固定标签 <span id="fixedCount"></span></span>
+              <span class="fold-label" id="selectedTitle">已选标签 <span class="fold-count" id="selectedCount">0</span></span>
+              <span class="fold-label" id="randomPinsTitle">固定标签 <span class="fold-count" id="fixedCount"></span></span>
               <svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-down"/></svg>
             </summary>
             <div id="fixedTagsList" role="group" aria-labelledby="randomPinsTitle"></div>
@@ -340,7 +342,7 @@
           <div id="outfitTabs" class="segmented" role="group" aria-label="搭配分类"></div>
           <div id="outfitRows"></div>
           <details id="outfitOther" hidden>
-            <summary>未分类 <span id="outfitOtherCount"></span><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-down"/></svg></summary>
+            <summary><span class="fold-label">未分类 <span class="fold-count" id="outfitOtherCount"></span></span><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-down"/></svg></summary>
             <div class="outfit-items" id="outfitOtherItems"></div>
           </details>
           <p id="outfitHint"></p>
@@ -503,33 +505,46 @@
       <div class="generate">
         <section id="runQueue" aria-label="生成队列" hidden>
           <div class="queue-head">
-            <button type="button" id="queueToggle" aria-expanded="false" aria-controls="queueDetails">
+            <div class="queue-state">
               <svg aria-hidden="true" class="ic queue-spinner" viewBox="0 0 24 24"><use href="#i-sparkle"/></svg>
-              <strong id="queuePhase"></strong>
-              <time id="queueClock"></time><span id="queueCount"></span>
-              <svg aria-hidden="true" class="ic queue-caret" viewBox="0 0 24 24"><use href="#i-down"/></svg>
-            </button>
+              <span class="queue-timing">
+                <strong id="queuePhase"></strong>
+                <time id="queueClock"></time>
+              </span>
+            </div>
             <div id="queueSelection" role="group" aria-label="选中任务操作" hidden>
-              <button type="button" id="queueRemoveSelected" aria-label="移除选中的排队任务" aria-keyshortcuts="Delete" title="移除所选任务 (Delete)">
-                <svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-trash"/></svg><span>移除</span>
+              <button type="button" id="queueRemoveSelected" aria-label="移除所选任务" aria-keyshortcuts="Delete">
+                <svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-trash"/></svg>
               </button>
-              <button type="button" id="queueClearSelection" aria-label="取消选择" aria-keyshortcuts="Escape" title="取消选择 (Esc)">
+              <button type="button" id="queueClearSelection" aria-label="取消选择" aria-keyshortcuts="Escape">
                 <svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-close"/></svg>
               </button>
             </div>
+            <button type="button" id="queueToggle" aria-expanded="false" aria-controls="queueDetails" aria-labelledby="queueStatusText">
+              <span id="queueStatusText" class="sr" role="status" aria-atomic="true">当前任务详情</span>
+              <span id="queueIndicator" aria-hidden="true" data-hint>
+                <span id="queueSummary" hidden>
+                  <svg class="ic queue-list" viewBox="0 0 24 24"><use href="#i-queue"/></svg>
+                  <span id="queueSelectedCount" hidden></span>
+                  <span class="queue-slash">/</span>
+                  <span id="queueCount"></span>
+                </span>
+                <svg class="ic queue-caret" viewBox="0 0 24 24"><use href="#i-down"/></svg>
+              </span>
+            </button>
           </div>
           <progress id="queueProgress" aria-label="当前批次进度" max="1" hidden></progress>
           <div id="queueDetails" hidden>
             <div class="queue-current">
               <div id="queueCurrent"></div>
-              <button type="button" id="queueRemaining" class="stop-remaining" title="本张后停止本批，后续排队任务继续" aria-label="本张后停止本批，后续排队任务继续" hidden>
+              <button type="button" id="queueRemaining" class="stop-remaining" data-hint aria-label="本张完成后停止当前任务" hidden>
+                <svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-stop-after"/></svg>
+              </button>
+              <button type="button" id="queueCurrentStop" class="stop-current" data-hint aria-label="终止当前任务">
                 <svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-stop"/></svg>
               </button>
-              <button type="button" id="queueCurrentStop" class="queue-remove" aria-label="停止当前任务">
-                <svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-close"/></svg>
-              </button>
             </div>
-            <ol id="queueWaiting" aria-label="等待中的任务" aria-description="单击查看提示词，Ctrl 点选多项，Shift 连选，Delete 移除所选任务。" tabindex="-1"></ol>
+            <ol id="queueWaiting" aria-label="等待中的任务" aria-description="单击查看任务，Ctrl 点选多项，Shift 连选，Delete 移除所选任务，Esc 取消选择。" tabindex="-1"></ol>
           </div>
         </section>
         <div id="manualActions">
@@ -569,18 +584,18 @@
         </div>
       </div>
         <details id="recent" hidden>
-          <summary>本次结果 <span id="resultCount"></span><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-down"/></svg></summary>
+          <summary><span class="fold-label">本次结果 <span class="fold-count" id="resultCount"></span></span><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-down"/></svg></summary>
           <div id="resultsArea"></div>
         </details>
       </div>
     </aside>
   </main>
 
-  <dialog id="outfitPicker" aria-labelledby="outfitPickerTitle">
-    <header>
+  <dialog id="outfitPicker" class="dialog-frame" aria-labelledby="outfitPickerTitle">
+    <header class="dialog-head">
       <h2 id="outfitPickerTitle"></h2>
       <span id="outfitSize"></span>
-      <button type="button" id="outfitPickerClose" class="icon" aria-label="关闭搭配窗口"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-close"/></svg></button>
+      <button type="button" id="outfitPickerClose" class="icon dialog-close" aria-label="关闭搭配窗口" aria-keyshortcuts="Escape"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-close"/></svg></button>
 @@ANIMA_BASE 23 24
     <div class="outfit-toolbar">
       <div id="outfitKinds" class="segmented" role="group" aria-label="素材类型" hidden>
@@ -590,12 +605,15 @@
       <div id="outfitOptions" class="segmented" hidden>
         <button type="button" id="outfitDefault">不指定</button>
         <button type="button" id="outfitExclude" aria-expanded="false" aria-controls="outfitConfirm"></button>
-        <div id="outfitConfirm" role="group" aria-labelledby="outfitConfirmText" hidden>
-          <strong id="outfitConfirmText"></strong>
-          <span>已选标签会保留，随时可恢复。</span>
-@@ANIMA_BASE 28 29
-            <button type="button" id="outfitCancel" class="quiet">取消</button>
-            <button type="button" id="outfitAccept" class="primary">确认排除</button>
+        <div id="outfitConfirm" class="studio-confirm" role="group" aria-labelledby="outfitConfirmText" hidden>
+          <div class="dialog-head confirm-head">
+            <strong id="outfitConfirmText"></strong>
+            <button type="button" class="icon dialog-close" id="outfitConfirmClose" aria-label="取消排除" aria-keyshortcuts="Escape"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-close"/></svg></button>
+          </div>
+          <span class="confirm-summary">已选标签会保留，随时可恢复。</span>
+          <div class="dialog-actions confirm-actions">
+            <button type="button" id="outfitCancel" class="confirm-cancel" aria-keyshortcuts="Escape">取消</button>
+            <button type="button" id="outfitAccept" class="primary">排除</button>
           </div>
         </div>
       </div>
@@ -622,7 +640,7 @@
       </div>
     </div>
     <button type="button" id="outfitRetry" class="quiet" hidden></button>
-    <footer>
+    <footer class="dialog-footer dialog-actions">
       <div id="outfitPicked" class="outfit-items"></div>
       <button id="outfitDone" type="button" class="primary">完成</button>
     </footer>
@@ -637,24 +655,24 @@
         <span id="previewFilename"></span>
         <span id="previewDimensions"></span>
         <div class="preview-zoom" role="group" aria-label="图片缩放">
-          <button type="button" id="previewZoomOut" title="缩小 (−)" aria-label="缩小"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-zoom-out"/></svg></button>
+          <button type="button" id="previewZoomOut" aria-label="缩小" aria-keyshortcuts="-"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-zoom-out"/></svg></button>
           <button type="button" id="previewFit" title="适应窗口并居中" aria-label="适应窗口并居中">100%</button>
-          <button type="button" id="previewZoomIn" title="放大 (+) · 单击图片放大，Ctrl + 滚轮缩放" aria-label="放大"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-zoom-in"/></svg></button>
+          <button type="button" id="previewZoomIn" aria-label="放大" aria-description="放大 · Ctrl + 滚轮缩放" aria-keyshortcuts="+"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-zoom-in"/></svg></button>
         </div>
-        <button type="button" id="previewScale" title="查看原始尺寸" aria-label="原始尺寸" aria-pressed="false">1:1</button>
+        <button type="button" id="previewScale" aria-label="查看原始尺寸" aria-pressed="false" aria-keyshortcuts="1">1:1</button>
         <div class="preview-tools" role="group" aria-label="预览方向">
-          <button type="button" id="previewLeft" title="逆时针旋转 90° (Shift+R)" aria-label="向左旋转 90 度"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-turn-left"/></svg></button>
-          <button type="button" id="previewRight" title="顺时针旋转 90° (R)" aria-label="向右旋转 90 度"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-turn-left"/></svg></button>
-          <button type="button" id="previewMirror" title="水平翻转 (H)" aria-label="水平翻转" aria-pressed="false"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-mirror"/></svg></button>
-          <button type="button" id="previewReset" title="还原方向、大小和位置 (0)" aria-label="还原预览"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-refresh"/></svg></button>
+          <button type="button" id="previewLeft" aria-label="向左旋转 90 度" aria-keyshortcuts="Shift+R"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-turn-left"/></svg></button>
+          <button type="button" id="previewRight" aria-label="向右旋转 90 度" aria-keyshortcuts="R"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-turn-left"/></svg></button>
+          <button type="button" id="previewMirror" aria-label="水平翻转" aria-pressed="false" aria-keyshortcuts="H"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-mirror"/></svg></button>
+          <button type="button" id="previewReset" aria-label="还原预览" aria-keyshortcuts="0"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-refresh"/></svg></button>
         </div>
         <button type="button" id="previewDetailsToggle" aria-label="生成详情" aria-expanded="false" aria-controls="previewDetails" aria-keyshortcuts="I" hidden><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-panel"/></svg><span>详情</span></button>
-        <button type="button" id="previewFullscreen" title="全屏 (F)" aria-label="全屏" aria-pressed="false"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-expand"/></svg></button>
-        <button type="button" id="previewClose" title="关闭预览 (Esc)" aria-label="关闭预览" autofocus><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-close"/></svg></button>
+        <button type="button" id="previewFullscreen" aria-label="全屏" aria-pressed="false" aria-keyshortcuts="F"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-expand"/></svg></button>
+        <button class="dialog-close" type="button" id="previewClose" aria-label="关闭预览" autofocus aria-keyshortcuts="Escape"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-close"/></svg></button>
       </div>
       <div id="previewSurface" role="group" aria-label="图片预览"></div>
-      <button type="button" id="previewPrevious" aria-label="上一张" title="上一张 (←)"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-left"/></svg></button>
-      <button type="button" id="previewNext" aria-label="下一张" title="下一张 (→)"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-right"/></svg></button>
+      <button type="button" id="previewPrevious" aria-label="上一张" aria-keyshortcuts="ArrowLeft"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-left"/></svg></button>
+      <button type="button" id="previewNext" aria-label="下一张" aria-keyshortcuts="ArrowRight"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-right"/></svg></button>
       <aside id="previewDetails" aria-label="生成详情" tabindex="0" hidden>
         <section class="preview-overview">
           <header><h2>生成信息</h2><time id="previewDate"></time></header>
@@ -690,7 +708,11 @@
     </div>
   </dialog>
 @@ANIMA_BASE 179 180
-  <dialog id="artistDialog" aria-labelledby="artistTitle">
+  <dialog id="artistDialog" class="dialog-frame" aria-labelledby="artistTitle">
+    <header class="dialog-head">
+      <h1 id="artistTitle"></h1>
+      <button type="button" id="closeArtist" class="icon dialog-close" aria-label="关闭画师详情" autofocus aria-keyshortcuts="Escape"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-close"/></svg></button>
+    </header>
     <div class="art-view">
       <div class="lightbox">
         <div class="segmented" id="detailModes" role="group" aria-label="详情预览模式">
@@ -701,8 +723,7 @@
         <div id="artistSamples" class="artist-samples"></div>
       </div>
       <section class="art-info">
-        <button id="closeArtist" class="icon" aria-label="关闭画师详情" title="关闭 (Esc)" autofocus><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-close"/></svg></button>
-        <h1 id="artistTitle"></h1><p id="artistInfo"></p>
+        <p id="artistInfo"></p>
         <div class="art-vote"><div id="detailRating"></div><div id="detailLike"></div></div>
         <div id="styleEvidence"></div>
         <section id="artistLoras" aria-label="关联 LoRA">
@@ -719,59 +740,62 @@
           <datalist id="knownGroups"></datalist>
           <button type="submit">添加</button>
         </form>
-        <div id="artistMessage" role="status"></div>
-        <button id="pickArtist" class="primary">加入提示词</button>
       </section>
     </div>
+    <footer class="dialog-footer dialog-actions">
+      <div id="artistMessage" role="status"></div>
+      <button id="pickArtist" class="primary">加入提示词</button>
+    </footer>
   </dialog>
   <div id="libraryNotice" role="status" hidden></div>
-  <dialog id="deleteDialog" aria-labelledby="deleteTitle" aria-describedby="deleteHint">
-    <h1 id="deleteTitle">永久删除所选作品？</h1>
-    <div class="delete-preview">
-      <div id="deleteImages"></div>
-      <div><p id="deleteLabel"></p><p id="deleteHint" class="hint"></p></div>
-    </div>
-    <label id="originalChoice" class="checkbox"><input type="checkbox" id="deleteOriginals">同时删除对应的 ComfyUI 原图</label>
-    <p id="originalHint" class="hint"></p>
+  <dialog id="deleteDialog" class="dialog-compact studio-confirm" role="alertdialog" aria-labelledby="deleteTitle" aria-describedby="deleteHint">
+    <header class="dialog-head confirm-head">
+      <h1 id="deleteTitle">永久删除所选作品？</h1>
+      <button id="closeDelete" type="button" class="icon dialog-close" aria-label="取消删除" aria-keyshortcuts="Escape"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-close"/></svg></button>
+    </header>
+    <p id="deleteHint" class="confirm-summary"><span id="deleteLabel"></span>提示词和生成参数将一并删除。</p>
+    <div id="deleteImages"></div>
+    <label id="originalChoice" class="checkbox"><input type="checkbox" id="deleteOriginals" checked>同时删除 ComfyUI 原图</label>
     <p id="deleteError" class="error-text" role="alert"></p>
-    <div class="line">
-      <button id="cancelDelete" type="button" aria-keyshortcuts="Escape">取消<kbd aria-hidden="true">Esc</kbd></button>
-      <button id="confirmDelete" type="button" aria-keyshortcuts="Enter" autofocus><span id="deleteAction">永久删除</span><kbd aria-hidden="true">Enter</kbd></button>
-    </div>
+    <footer class="dialog-actions confirm-actions">
+      <button id="cancelDelete" type="button" class="confirm-cancel" aria-keyshortcuts="Escape" autofocus>取消</button>
+      <button id="confirmDelete" type="button" class="confirm-danger">删除</button>
+    </footer>
   </dialog>
-  <dialog id="queuePromptDialog" aria-labelledby="queuePromptTitle">
-    <header class="line">
+  <dialog id="queuePromptDialog" class="dialog-frame" aria-labelledby="queuePromptTitle">
+    <header class="dialog-head">
       <h1 id="queuePromptTitle">任务参数</h1>
-      <button type="button" id="queuePromptClose" class="icon" aria-label="关闭任务参数" autofocus><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-close"/></svg></button>
+      <button type="button" id="queuePromptClose" class="icon dialog-close" aria-label="关闭任务参数" autofocus aria-keyshortcuts="Escape"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-close"/></svg></button>
     </header>
     <div id="queuePromptBody"></div>
-    <footer class="queue-dialog-actions">
+    <footer class="dialog-footer dialog-actions">
       <span id="queuePromptStatus" role="status"></span>
       <button type="button" id="queuePromptSave" title="保存并继续编辑" hidden>保存</button>
       <button type="button" class="primary" id="queuePromptConfirm">关闭</button>
     </footer>
   </dialog>
-  <dialog id="queueEditConfirm" aria-labelledby="queueEditConfirmTitle" aria-describedby="queueEditConfirmText">
-    <header class="line">
+  <dialog id="queueEditConfirm" class="dialog-compact studio-confirm" aria-labelledby="queueEditConfirmTitle" aria-describedby="queueEditConfirmText">
+    <header class="dialog-head confirm-head">
       <h1 id="queueEditConfirmTitle">要保存修改吗？</h1>
-      <button type="button" id="queueEditKeep" class="icon" aria-label="取消关闭，继续编辑" title="取消关闭，继续编辑 (Esc)" autofocus><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-close"/></svg></button>
+      <button type="button" id="queueEditKeep" class="icon dialog-close" aria-label="取消关闭，继续编辑" aria-keyshortcuts="Escape"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-close"/></svg></button>
     </header>
-    <p id="queueEditConfirmText"></p>
-    <footer class="queue-dialog-actions">
-      <button type="button" class="primary" id="queueEditCommit">保存修改</button>
+    <p id="queueEditConfirmText" class="confirm-summary"></p>
+    <footer class="dialog-actions confirm-actions">
+      <button type="button" id="queueEditCancel" class="confirm-cancel" aria-keyshortcuts="Escape" autofocus>取消</button>
       <button type="button" id="queueEditDiscard">放弃修改</button>
+      <button type="button" class="primary" id="queueEditCommit">保存</button>
     </footer>
   </dialog>
-  <dialog id="logDialog" aria-label="运行日志">
-    <header class="line"><h1>运行日志</h1><button id="closeLogBtn" class="icon" aria-label="关闭运行日志"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-close"/></svg></button></header>
+  <dialog id="logDialog" class="dialog-frame" aria-label="运行日志">
+    <header class="dialog-head"><h1>运行日志</h1><button type="button" id="closeLogBtn" class="icon dialog-close" aria-label="关闭运行日志" aria-keyshortcuts="Escape"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-close"/></svg></button></header>
     <div id="logItems"></div>
   </dialog>
-  <dialog id="loraHub" aria-labelledby="hubTitle">
-    <header class="hub-head">
+  <dialog id="loraHub" class="dialog-frame" aria-labelledby="hubTitle">
+    <header class="dialog-head hub-head">
       <h1 id="hubTitle"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-layers"/></svg>LoRA 管理器</h1>
       <span class="hub-base">Anima Base v1.0</span>
       <button id="hubManageKey" class="quiet" type="button" aria-haspopup="dialog" aria-controls="hubAuthorize" title="管理本机保存的 Civitai API Key"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-key"/></svg>密钥管理</button>
-      <button class="icon" id="closeLoras" title="关闭" aria-label="关闭 LoRA 管理器"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-close"/></svg></button>
+      <button type="button" class="icon dialog-close" id="closeLoras" aria-label="关闭 LoRA 管理器" aria-keyshortcuts="Escape"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-close"/></svg></button>
     </header>
     <nav id="hubTabs" aria-label="LoRA 管理">
       <button data-view="find" aria-pressed="true">发现</button>
@@ -798,18 +822,18 @@
       <button id="hubMore" hidden>加载更多</button>
     </div>
     <div id="hubJobMenu" class="action-menu" role="menu" aria-label="下载任务操作" hidden></div>
-    <footer class="hub-foot"><span id="hubFeedback" role="status"></span>
-      <button id="hubRefresh" title="刷新当前列表"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-refresh"/></svg>刷新</button>
+    <footer class="dialog-footer dialog-actions hub-foot"><span id="hubFeedback" role="status"></span>
+      <button class="dialog-subtle" id="hubRefresh" title="刷新当前列表"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-refresh"/></svg>刷新</button>
     </footer>
   </dialog>
-  <dialog id="hubAuthorize" aria-labelledby="hubAuthTitle" aria-describedby="hubAuthNote">
+  <dialog id="hubAuthorize" class="dialog-compact" aria-labelledby="hubAuthTitle" aria-describedby="hubAuthNote">
     <form id="hubAuthForm" method="dialog" autocomplete="off">
-      <header><h2 id="hubAuthTitle">授权下载</h2>
+      <header class="dialog-head confirm-head"><h2 id="hubAuthTitle">授权下载</h2>
         <span id="hubKeyStatus" hidden></span>
-        <button type="button" class="icon" id="hubAuthClose" aria-label="取消"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-close"/></svg></button>
+        <button type="button" class="icon dialog-close" id="hubAuthClose" aria-label="关闭密钥窗口" aria-keyshortcuts="Escape"><svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><use href="#i-close"/></svg></button>
       </header>
       <p id="hubAuthVersion" hidden></p>
-      <p class="hint" id="hubAuthNote"></p>
+      <p class="hint confirm-summary" id="hubAuthNote"></p>
       <div id="hubAuthFields">
         <div class="hub-auth-field">
           <label for="hubApiKey">Civitai API Key</label>
@@ -819,12 +843,12 @@
         <label class="checkbox" id="hubRememberRow"><input id="hubRememberKey" type="checkbox" checked>保存到本机，后续下载自动使用</label>
       </div>
       <p id="hubAuthError" role="alert" hidden></p>
-      <div class="hub-auth-actions">
-        <button type="button" class="quiet" id="hubNoKey" hidden>不带密钥重试</button>
-        <button type="button" class="quiet" id="hubAuthBack" hidden>取消</button>
-        <button type="button" class="quiet" id="hubRemoveKey" hidden>删除密钥</button>
+      <div class="dialog-actions confirm-actions">
+        <button type="button" class="dialog-subtle" id="hubNoKey" hidden>不带密钥重试</button>
+        <button type="button" class="confirm-cancel" id="hubAuthBack" hidden aria-keyshortcuts="Escape">取消</button>
+        <button type="button" class="dialog-subtle" id="hubRemoveKey" hidden>删除密钥</button>
         <button type="button" class="primary" id="hubReplaceKey" hidden>更换密钥</button>
-        <button type="button" id="hubConfirmRemoval" hidden>确认删除</button>
+        <button type="button" id="hubConfirmRemoval" class="confirm-danger" hidden>删除</button>
         <button type="submit" class="primary" id="hubAuthSubmit">授权并下载</button>
       </div>
     </form>
@@ -838,18 +862,18 @@
         <h2 id="releaseStatus">正在检查更新</h2>
         <p id="releaseDetail"></p>
       </div>
-      <button type="button" class="icon" id="releaseClose" title="关闭" aria-label="关闭更新面板"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-close"/></svg></button>
+      <button type="button" class="icon dialog-close" id="releaseClose" aria-label="关闭更新面板" aria-keyshortcuts="Escape"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-close"/></svg></button>
     </div>
-    <button type="button" class="primary" id="releaseInstall" hidden>更新并重启</button>
-    <footer>
+    <footer class="dialog-footer dialog-actions">
       <a id="releasePage" href="https://github.com/m4iii/AnimaStudio/releases" target="_blank" rel="noopener noreferrer">发布说明<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-external"/></svg></a>
-      <button type="button" id="releaseCheck"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-refresh"/></svg>重新检查</button>
+      <button type="button" id="releaseCheck" class="dialog-subtle" aria-label="重新检查" title="重新检查"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-refresh"/></svg><span>重新检查</span></button>
+      <button type="button" class="primary" id="releaseInstall" hidden>更新并重启</button>
     </footer>
   </dialog>
   <script src="/static/studio-core.js?v=6"></script>
-  <script src="/static/studio-release.js?v=3"></script>
+  <script src="/static/studio-release.js?v=4"></script>
   <script src="/static/local.js?v=studio12"></script>
-  <script src="/static/artist.js?v=studio34"></script>
+  <script src="/static/artist.js?v=studio35"></script>
   <script src="/static/community-filters.js?v=5"></script>
   <script src="/static/tools-library.js?v=30"></script>
   <script src="/static/catalog-words.js?v=34"></script>
@@ -862,17 +886,17 @@
   <script src="/static/browse.js?v=28"></script>
   <script src="/static/all-materials.js?v=22"></script>
   <script src="/static/works.js?v=19"></script>
-  <script src="/static/viewer.js?v=15"></script>
+  <script src="/static/viewer.js?v=16"></script>
   <script src="/static/fflate-zip.js?v=0.8.2"></script>
-  <script src="/static/gallery.js?v=23"></script>
-  <script src="/static/queue-editor.js?v=9"></script>
+  <script src="/static/gallery.js?v=25"></script>
+  <script src="/static/queue-editor.js?v=11"></script>
   <script src="/static/queue-prompts.js?v=5"></script>
-  <script src="/static/queue-order.js?v=2"></script>
-  <script src="/static/generation-queue.js?v=12"></script>
+  <script src="/static/queue-order.js?v=9"></script>
+  <script src="/static/generation-queue.js?v=15"></script>
   <script src="/static/generation.js?v=16"></script>
   <script src="/static/prompt-editor.js?v=12"></script>
   <script src="/static/outfit.js?v=13"></script>
-  <script src="/static/outfit-picker.js?v=11"></script>
+  <script src="/static/outfit-picker.js?v=14"></script>
   <script src="/static/mixer.js?v=13"></script>
   <script src="/static/catalog.js?v=22"></script>
   <script src="/static/work-style-data.js?v=3"></script>
@@ -880,8 +904,8 @@
   <script src="/static/work-loras.js?v=2"></script>
   <script src="/static/work-styles.js?v=6"></script>
   <script src="/static/studio-operations.js?v=4"></script>
-  <script src="/static/app.js?v=studio94"></script>
-  <script src="/static/loras.js?v=17"></script>
+  <script src="/static/app.js?v=studio98"></script>
+  <script src="/static/loras.js?v=19"></script>
   <script src="/static/studio-search.js?v=20"></script>
 </body>
 @@ANIMA_BASE 190 191

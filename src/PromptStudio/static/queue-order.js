@@ -58,7 +58,7 @@ function bindQueueOrder(list, move, refresh) {
     suppressClick=false;
     if (event.shiftKey || event.ctrlKey || event.metaKey) return;
     const row=event.target.closest("li[data-queue-id]");
-    if (!row?.querySelector('.queue-index[role="slider"]') || list.getAttribute("aria-busy")==="true" || event.target.closest(".queue-remove")) return;
+    if (!row?.querySelector('.queue-index[role="slider"]') || list.getAttribute("aria-busy")==="true" || event.target.closest(".queue-remove, .queue-pick")) return;
     const handle=event.target.closest(".queue-index");
     if (event.pointerType==="touch" && !handle) return; // keep normal swipe scrolling
     const capture=handle || event.target.closest(".queue-view") || row;
@@ -117,20 +117,38 @@ function bindQueueOrder(list, move, refresh) {
 // Keep selection by task ID across moves, prompt refreshes and promotions.
 // The running task never participates, even if it was selected while waiting.
 function bindQueueSelection(list,removeTasks) {
-  const selected=new Set(), bar=byId("queueSelection"), count=byId("queueCount");
+  const selected=new Set(), bar=byId("queueSelection");
+  const indicator=byId("queueIndicator"), summary=byId("queueSummary"), status=byId("queueStatusText");
+  const selectedCount=byId("queueSelectedCount"), count=byId("queueCount");
   const remove=byId("queueRemoveSelected"), clearButton=byId("queueClearSelection");
   let anchor=null;
   const ids=()=>Array.from(list.children,row=>row.dataset.queueId);
+  // The collapsed queue has a count but no rows. Both views count waiting jobs only.
+  function renderCount(size,amount=0) {
+    const label=amount ? "已选 "+amount+" 项，共 "+size+" 项排队任务" :
+      size ? size+" 项任务等待中" : "当前任务详情";
+    if (indicator.dataset.hint===label) return;
+    indicator.dataset.hint=label;
+    status.textContent=label;
+    summary.hidden=!size;
+    count.textContent=size || "";
+    selectedCount.hidden=!amount;
+    selectedCount.textContent=amount || "";
+  }
   function sync() {
     const waiting=new Set(ids());
     for (const id of selected) if (!waiting.has(id)) selected.delete(id);
     if (!waiting.has(anchor)) anchor=null;
     bar.hidden=!selected.size;
-    count.textContent=selected.size ? "已选 "+selected.size+" / "+waiting.size :
-      waiting.size ? "排队 "+waiting.size : "队列";
+    renderCount(waiting.size,selected.size);
     for (const row of list.children) {
       const on=selected.has(row.dataset.queueId);
       row.classList.toggle("queue-selected",on);
+      // Never show a per-row removal action alongside the bulk controls.
+      row.querySelector(".queue-remove").hidden=!!selected.size;
+      const pick=row.querySelector(".queue-pick");
+      pick.hidden=!selected.size;
+      pick.control.checked=on;
       row.querySelector("button.queue-view")?.setAttribute("aria-pressed",String(on));
     }
   }
@@ -141,20 +159,33 @@ function bindQueueSelection(list,removeTasks) {
   }
   function bind(row,view,id) {
     row.dataset.queueId=id;
+    const pick=document.createElement("label"), check=document.createElement("input");
+    pick.className="queue-pick";
+    pick.hidden=true;
+    check.type="checkbox";
+    check.setAttribute("aria-label","选择第 "+row.querySelector(".queue-index").textContent+" 项排队任务");
+    pick.append(check);
+    row.append(pick);
     const open=view.onclick;
     view.onclick=null;
     view.title="单击查看，Ctrl 多选，Shift 连选\n"+view.title;
     row.onclick=event=>{
       if (event.defaultPrevented || event.target.closest(".queue-remove")) return;
-      const toggle=event.ctrlKey || event.metaKey;
+      // The label forwards clicks to its checkbox. Only handle the input's click.
+      if (event.target===pick) return;
+      const ticking=event.target===check;
+      const toggle=ticking || event.ctrlKey || event.metaKey;
       if (!toggle && !event.shiftKey) {
         if (!selected.size) anchor=id;
         if (event.target.closest(".queue-view")) open?.();
         return;
       }
-      event.preventDefault();
       const order=ids(), from=order.indexOf(anchor), to=order.indexOf(id);
-      if (to<0 || list.getAttribute("aria-busy")==="true") return;
+      if (to<0 || list.getAttribute("aria-busy")==="true") {
+        event.preventDefault();
+        return;
+      }
+      if (!ticking) event.preventDefault();
       if (!toggle) selected.clear();
       if (event.shiftKey && from>=0) {
         for (let i=Math.min(from,to);i<=Math.max(from,to);i++) selected.add(order[i]);
@@ -164,7 +195,7 @@ function bindQueueSelection(list,removeTasks) {
         anchor=id;
       }
       sync();
-      (open ? view : list).focus({preventScroll:true});
+      if (!ticking || !selected.size) (open ? view : list).focus({preventScroll:true});
     };
   }
   remove.onclick=()=>{
@@ -185,5 +216,5 @@ function bindQueueSelection(list,removeTasks) {
     event.preventDefault();
     event.stopPropagation();
   });
-  return {sync,clear,bind};
+  return {sync,clear,bind,renderCount};
 }

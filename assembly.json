@@ -35,7 +35,7 @@
       "base": "prompt.txt"
     },
     "PromptStudio/static/index.html": {
-      "sha256": "b144c12c9a18216742bd53dcd29584a2f06cef12c4cc8909c34e619c3f4b0bff",
+      "sha256": "3049ba7b1e199f576a04179b9a311b1d0f1bd979195149d11d75a6b7a2d36303",
       "lines": "static/index.html",
       "file": "changes/PromptStudio/static/index.html.part"
     },
@@ -44,15 +44,15 @@
       "file": "src/PromptStudio/static/anima.svg"
     },
     "PromptStudio/static/workbench.css": {
-      "sha256": "88f89c3b820ad596e4dd376bded43d7319fc3eb629f400e56277cd269633fdbc",
+      "sha256": "8f63d2701dc85fe2916dedf4ecea443be153570462b827389eb67f3083bad120",
       "file": "src/PromptStudio/static/workbench.css"
     },
     "PromptStudio/static/loras.css": {
-      "sha256": "a45db731706156fa1b472e5bba6b308240aee57bcc11e1eeeee8b9dcec07cc43",
+      "sha256": "3f0ebdd61fc76db009795f446e12c22bd91c8a0e0d42b67b2271f3157fefb454",
       "file": "src/PromptStudio/static/loras.css"
     },
     "PromptStudio/static/studio-release.css": {
-      "sha256": "899d4a8e703746ca3decaf0b578660dc5afe28107208f5160db557a97c0534e2",
+      "sha256": "e40eb0796a944ef046f6bc2097c8a2482daf9366855af52583a8689de8b29280",
       "file": "src/PromptStudio/static/studio-release.css"
     },
     "PromptStudio/anima_studio/__init__.py": {
@@ -198,12 +198,12 @@
       "file": "src/PromptStudio/static/all-materials.js"
     },
     "PromptStudio/static/app.js": {
-      "sha256": "8553fa5a2d5e9b33c1cac7640e7895ef8b0ed4a97783854a2229a6333eaa07bb",
+      "sha256": "429b12d3aa58d7f3c5eb5868c8fe2fb35fc3a6dd76f4922de68d3a2885b6e4e7",
       "lines": "static/app.js",
       "file": "changes/PromptStudio/static/app.js.part"
     },
     "PromptStudio/static/artist.js": {
-      "sha256": "a52313e32f4c03e0f070d6756e7a99fd3323a52d7b82d166ffc02d763420630d",
+      "sha256": "1e0ebeeafd28ac82c86f7aa8f9af3c5732c0c232ae811ee0dd20c941915ff7ff",
       "file": "src/PromptStudio/static/artist.js"
     },
     "PromptStudio/static/browse.js": {
@@ -232,7 +232,7 @@
       "file": "src/PromptStudio/static/expressions.js"
     },
     "PromptStudio/static/gallery.js": {
-      "sha256": "616e705915a1b55c544bae11a41625706a2682bf50d35e2f890e62dea0de4f36",
+      "sha256": "8e70d7a15e10ad551f918e27befecff8451cb324389e6c834910aa80a2cd1672",
       "lines": "static/app.js",
       "file": "changes/PromptStudio/static/gallery.js.part"
     },
@@ -247,7 +247,7 @@
       "file": "changes/PromptStudio/static/local.js.part"
     },
     "PromptStudio/static/loras.js": {
-      "sha256": "f8acadabad9bcf4c2e7f0735e2967ca26c447d1761eed89c4e1d2c4e432549f7",
+      "sha256": "26582e8e1538e507fe0b1c054659394d2f75ce4d3abf5716ad1f669d901f66f5",
       "file": "src/PromptStudio/static/loras.js"
     },
     "PromptStudio/static/mixer.js": {
@@ -275,7 +275,7 @@
       "file": "changes/PromptStudio/static/studio-core.js.part"
     },
     "PromptStudio/static/studio-release.js": {
-      "sha256": "fd8c6073b60f46ec15a70f1e5c3008e4c9724b5779f95df2b4eb6a72795fd123",
+      "sha256": "d452592e9ee859507e9e5721d6766f2bf0e2512997a950f4b3999bc193027749",
       "file": "src/PromptStudio/static/studio-release.js"
     },
     "PromptStudio/static/studio-search.js": {
@@ -291,7 +291,7 @@
       "file": "src/PromptStudio/static/tools-library.js"
     },
     "PromptStudio/static/viewer.js": {
-      "sha256": "46a34db10ed8648504806a273cc38aaeefa28c43c2c0f5b906bdf5af45d11f85",
+      "sha256": "3cab939eadef0f36ad6d7c2df90fced2ae3c60393ff522c061c1027168a185bb",
       "file": "src/PromptStudio/static/viewer.js"
     },
     "PromptStudio/static/work-lora-data.js": {
@@ -424,11 +424,11 @@
       "file": "src/PromptStudio/static/fflate-zip.js"
     },
     "PromptStudio/static/generation-queue.js": {
-      "sha256": "5ce94d87abfc004d00a7618ac4cfb379c89acd2c97d8501b8a9a0bf1ea3a2842",
+      "sha256": "5e28989d422742a72d1fee49fd608848742f3c898c61dcbed600e11e7a9b4cc3",
       "file": "src/PromptStudio/static/generation-queue.js"
     },
     "PromptStudio/static/outfit-picker.js": {
-      "sha256": "a192b12ad4cbf06a0ed72c90d227302cdbddefbf2011e695b46244dfa39a92e3",
+      "sha256": "c86b7f7999f408be39e965f8e6b9bf63062e40deaf2b985721796db46966a003",
       "file": "src/PromptStudio/static/outfit-picker.js"
     },
     "PromptStudio/static/outfit.js": {
@@ -436,11 +436,11 @@
       "file": "src/PromptStudio/static/outfit.js"
     },
     "PromptStudio/static/queue-editor.js": {
-      "sha256": "f21f9953e1ba6ff6661e55f361a5b84914b68668b7473f25c347b3ae9472d331",
+      "sha256": "f7993570aff108d4d41a015c40bebfa73a88f2d54aaa906ea65a4207d3c0781e",
       "file": "src/PromptStudio/static/queue-editor.js"
     },
     "PromptStudio/static/queue-order.js": {
-      "sha256": "aa3c25e709267fdd8786ae1dba7092068f65bab7b74457b899e0da58c20c7247",
+      "sha256": "4966012f85bb22913b96e70f94dec4d1c1f1d148f059374cdfe0a71548b86cb3",
       "file": "src/PromptStudio/static/queue-order.js"
     },
     "PromptStudio/static/queue-prompts.js": {

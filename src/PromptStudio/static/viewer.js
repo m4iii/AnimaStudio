@@ -18,7 +18,7 @@ const previewDetails=(()=>{
     const open=!toggle.hidden && (expanded ?? !compact.matches);
     panel.hidden=!open;
     toggle.setAttribute("aria-expanded",String(open));
-    toggle.title=(open ? "收起" : "展开")+"生成详情 (I)";
+    toggle.setAttribute("aria-label",(open ? "收起" : "展开")+"生成详情");
   }
   function switchMode() {
     const raw=tagsTab.hidden || (preferText && !textTab.hidden);
@@ -123,12 +123,6 @@ const imageViewer = (() => {
   for (const action of dialog.querySelectorAll(".preview-actions [aria-keyshortcuts]")) {
     const key=action.getAttribute("aria-keyshortcuts");
     shortcuts.set(key.toLowerCase(),action);
-    const hint=document.createElement("span"), cap=document.createElement("kbd");
-    hint.className="preview-shortcut";
-    hint.setAttribute("aria-hidden","true");
-    cap.textContent=key;
-    hint.append(action.getAttribute("aria-description") || action.getAttribute("aria-label"),cap);
-    action.append(hint);
   }
   const reducedMotion=window.matchMedia("(prefers-reduced-motion: reduce)");
   const maxZoom=8;
@@ -171,7 +165,14 @@ const imageViewer = (() => {
     v.img.classList.toggle("pannable",v.pannable);
     fit.textContent=Math.round(v.zoom*100)+"%";
     scale.setAttribute("aria-pressed",String(v.zoom===1));
-    scale.title=v.zoom===1 ? "适应窗口" : "查看原始尺寸";
+    if (v.zoom===1) {
+      scale.removeAttribute("aria-keyshortcuts");
+      scale.title="适应窗口";
+    } else {
+      scale.setAttribute("aria-keyshortcuts","1");
+      scale.removeAttribute("title");
+    }
+    scale.setAttribute("aria-label",v.zoom===1 ? "适应窗口" : "查看原始尺寸");
     minus.disabled=v.zoom<=v.minimum;
     plus.disabled=v.zoom>=maxZoom;
   }
@@ -226,7 +227,6 @@ const imageViewer = (() => {
     const label=active ? "退出全屏" : "全屏";
     fullscreen.setAttribute("aria-pressed",String(active));
     fullscreen.setAttribute("aria-label",label);
-    fullscreen.title=label+" (F)";
     fullscreen.querySelector("use").setAttribute("href",active ? "#i-compress" : "#i-expand");
     if (dialog.open) sizeView(true);
   }
@@ -372,7 +372,6 @@ const imageViewer = (() => {
     seed.disabled=!generationRules.validSeed(value);
     const seedHint=seed.disabled ? "未记录 Seed" : "复用 Seed · "+value;
     seed.setAttribute("aria-description",seedHint);
-    seed.querySelector(".preview-shortcut").firstChild.textContent=seedHint;
     save.setAttribute("href",src);
     save.setAttribute("download",name);
     save.removeAttribute("aria-disabled");

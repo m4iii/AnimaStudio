@@ -198,8 +198,7 @@ const studioQueue=(()=>{
         byId("queueCurrent").replaceChildren();
         selection.clear();
       }
-      const count=live.length-offset;
-      byId("queueCount").textContent=count ? "排队 "+count : "队列";
+      selection.renderCount(live.length-offset);
       return;
     }
     readMissing();
@@ -215,7 +214,6 @@ const studioQueue=(()=>{
       index.className="queue-index";
       index.textContent=String(i+1);
       const view=views[i];
-      selection.bind(row,view,job.id);
       if (state.taskQueueMove && waiting.length>1 && job.phase==="pending") {
         index.title="拖动调整顺序，或用上下键移动，Home 置顶，End 置底";
         index.tabIndex=0;
@@ -229,12 +227,15 @@ const studioQueue=(()=>{
       const remove=document.createElement("button");
       remove.className="queue-remove";
       remove.type="button";
-      remove.title="只移除这项排队任务";
+      remove.dataset.hint="移除这项排队任务";
       remove.setAttribute("aria-label","移除第 "+(i+1)+" 批，"+view.firstElementChild.textContent);
       remove.innerHTML=studioIcon("close");
       remove.disabled=cancellingMany || stopping.has(job.id);
-      remove.onclick=()=>cancel(job,"pending",remove);
+      remove.onclick=event=>{
+        if (!remove.hidden && event.detail<=1) cancel(job,"pending",remove);
+      };
       row.append(index,view,remove);
+      selection.bind(row,view,job.id);
       return row;
     });
     const top=list.scrollTop;
@@ -306,8 +307,6 @@ const studioQueue=(()=>{
     const busy=cancellingMany || moving || !!stopping.size || job.phase==="unconfirmed";
     stop.disabled=busy || (!waiting && mode==="all");
     byId("queueRemoveSelected").disabled=busy;
-    rowStop.title="停止当前任务"+(waiting ? "，后续排队继续" : "");
-    rowStop.setAttribute("aria-label",rowStop.title);
     rowStop.disabled=busy || mode==="all";
     remaining.disabled=busy;
     renderProgress(job);

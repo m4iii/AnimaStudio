@@ -657,7 +657,7 @@ const outfitPicker = (() => {
     else if (outfitPanel.items(layer.id).length) setConfirm(confirm.hidden);
     else outfitPanel.apply(layer.id,true);
   };
-  byId("outfitCancel").onclick=()=>setConfirm(false,true);
+  byId("outfitConfirmClose").onclick=byId("outfitCancel").onclick=()=>setConfirm(false,true);
   byId("outfitAccept").onclick=()=>{
     setConfirm(false,true);
     outfitPanel.apply(layer.id,true);
@@ -668,7 +668,8 @@ const outfitPicker = (() => {
     setConfirm(false,true);
   });
   function dismissConfirm(event) {
-    if (!confirm.hidden && !byId("outfitOptions").contains(event.target)) setConfirm(false);
+    // A backdrop click uses the shared exit path and should close just this layer.
+    if (event.target!==dialog && !confirm.hidden && !byId("outfitOptions").contains(event.target)) setConfirm(false);
   }
   dialog.addEventListener("pointerdown",dismissConfirm);
   dialog.addEventListener("focusin",dismissConfirm);

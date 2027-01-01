@@ -162,13 +162,14 @@ window.animaLoras = (() => {
     authMode=mode;
     authItem=item;
     const manage=mode==="manage", confirm=mode==="confirm", download=mode==="download";
+    authDialog.classList.toggle("studio-confirm",confirm);
     const editing=download || mode==="add" || mode==="replace";
     const [title,note]={
       download:["授权下载","使用 Civitai 的只读密钥下载此版本。可在 LoRA 管理器右上角更换或删除已保存的密钥。"],
       add:["Civitai 密钥","保存到当前 Windows 账户的凭据管理器，后续下载 LoRA 时自动使用。"],
       manage:["Civitai 密钥","已保存到当前 Windows 账户的凭据管理器。刷新页面或重启 Studio 后仍可使用。"],
       replace:["更换密钥","保存后，后续下载会使用新密钥。原密钥仍可在 Civitai 网站管理。"],
-      confirm:["删除本机密钥？","删除后，受限下载需要重新授权。此操作不会撤销 Civitai 网站上的密钥，也不会删除已下载的模型。"]
+      confirm:["删除本机保存的密钥？","受限下载需重新授权。Civitai 上的密钥和已下载的模型会保留。"]
     }[mode];
     get("hubAuthTitle").textContent=title;
     get("hubAuthNote").textContent=note;
@@ -182,7 +183,9 @@ window.animaLoras = (() => {
     keyInput.disabled=!editing;
     get("hubRememberRow").hidden=!download;
     get("hubNoKey").hidden=!download;
-    get("hubAuthBack").hidden=manage || download;
+    get("hubAuthBack").hidden=manage;
+    get("hubAuthClose").setAttribute("aria-label",manage ? "关闭密钥管理" : confirm ? "取消删除" :
+      download ? "取消授权" : mode==="replace" ? "取消更换密钥" : "取消添加密钥");
     get("hubRemoveKey").hidden=!manage;
     get("hubReplaceKey").hidden=!manage;
     get("hubConfirmRemoval").hidden=!confirm;
@@ -205,10 +208,20 @@ window.animaLoras = (() => {
   };
   get("hubReplaceKey").onclick=()=>showAuth("replace");
   get("hubRemoveKey").onclick=()=>showAuth("confirm");
-  get("hubAuthBack").onclick=()=>authMode==="add" ? authDialog.close() : showAuth("manage");
-  get("hubAuthClose").onclick=()=>authDialog.close();
+  function dismissAuth() {
+    if (authBusy) return;
+    if (authMode==="confirm" || authMode==="replace") {
+      const trigger=get(authMode==="confirm" ? "hubRemoveKey" : "hubReplaceKey");
+      showAuth("manage");
+      trigger.focus();
+    } else authDialog.close();
+  }
+  get("hubAuthBack").onclick=get("hubAuthClose").onclick=dismissAuth;
   authDialog.addEventListener("close",()=>{if (!authDialog.open) clearAuth();});
-  authDialog.addEventListener("cancel",e=>{if (authBusy) e.preventDefault();});
+  authDialog.addEventListener("cancel",e=>{
+    e.preventDefault();
+    dismissAuth();
+  });
   window.addEventListener("pagehide",()=>{clearAuth();if (authDialog.open) authDialog.close();});
   function showAuthError(message) {
     authError.textContent=message;

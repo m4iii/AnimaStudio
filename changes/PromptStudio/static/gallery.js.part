@@ -394,7 +394,7 @@ function renderGalleryCard(source) {
 const deleteDialog=byId("deleteDialog");
 const deleteButton=byId("confirmDelete");
 const cancelDelete=byId("cancelDelete");
-const deleteAction=byId("deleteAction");
+const closeDelete=byId("closeDelete");
 const workMenu=byId("workMenu");
 let workContext=null;
 
@@ -795,12 +795,7 @@ async function requestImageRemoval({run,file},isCurrent,afterDelete,notify=annou
 }
 
 const originalsBox=byId("deleteOriginals");
-originalsBox.onchange=()=>{
-  byId("originalHint").textContent=originalsBox.checked ?
-    "原图也会永久删除。若内容不同或仍被其他作品引用，将取消整批操作。" :
-    "原图将保留在 Outputs/ComfyUI 文件夹中。";
-  byId("deleteError").textContent="";
-};
+originalsBox.onchange=()=>{byId("deleteError").textContent="";};
 function confirmWorkRemoval(runs,{trash=state.galleryTrash,afterDelete,path}={}) {
   if (viewingFavorites() || !runs.length || changingWorks || deleteDialog.open) return;
   closeWorkMenu();
@@ -813,28 +808,34 @@ function confirmWorkRemoval(runs,{trash=state.galleryTrash,afterDelete,path}={})
   const previews=byId("deleteImages");
   previews.replaceChildren();
   previews.hidden=!images.length;
-  for (const item of images.slice(0,4)) {
+  const visible=images.length>6 ? 5 : images.length;
+  for (const item of images.slice(0,visible)) {
     const img=document.createElement("img");
-    img.alt="待删除的作品";
-    img.src=generatedAssetUrl(item.asset_path,trash);
+    img.alt=item.filename || "待删除的图片";
+    const src=generatedAssetUrl(item.asset_path,trash);
+    img.src=item.preview_version ? galleryPreviewUrl(src,item.preview_version,"small") : src;
     previews.append(img);
   }
+  if (visible<images.length) {
+    const more=document.createElement("span");
+    more.textContent="+"+(images.length-visible);
+    more.setAttribute("aria-label","另有 "+(images.length-visible)+" 张图片");
+    previews.append(more);
+  }
   byId("deleteTitle").textContent="永久删除 "+count+" 件作品？";
-  const label=count===1 ? formatDateTime(runs[0].created_at) : "共 "+images.length+" 张图片";
-  byId("deleteLabel").textContent=label+(other ? " · 含其他时段 "+other+" 件作品" : "");
-  byId("deleteHint").textContent=(count===1 && images.length ? (images.length>1 ? "本作品全部 " : "")+images.length+" 张图片及其" : "所选作品及其")+
-    "提示词和参数将从 Studio 永久删除，无法撤销。";
+  const scope=[];
+  if (images.length && images.length!==count) scope.push("共 "+images.length+" 张图片");
+  if (other) scope.push("含其他时段 "+other+" 件作品");
+  byId("deleteLabel").textContent=scope.length ? scope.join("，")+"。" : "";
+  byId("originalChoice").hidden=!images.length;
   originalsBox.checked=images.length>0;
-  originalsBox.onchange();
-  byId("originalChoice").hidden=byId("originalHint").hidden=!images.length;
-  const confirmLabel="永久删除"+(count>1 ? " "+count+" 件" : "");
-  deleteAction.textContent=confirmLabel;
+  byId("deleteError").textContent="";
   deleteButton.onclick=async ()=>{
     if (deleteButton.disabled || !deleteDialog.open || changingWorks) return;
     changingWorks=true;
     byId("deleteError").textContent="";
-    deleteAction.textContent="正在删除…";
-    deleteButton.disabled=cancelDelete.disabled=originalsBox.disabled=true;
+    deleteButton.textContent="正在删除…";
+    deleteButton.disabled=cancelDelete.disabled=closeDelete.disabled=originalsBox.disabled=true;
     try {
       const result=await changeWorks(runs,"delete",originalsBox.checked,trash);
       deleteDialog.close();
@@ -849,23 +850,23 @@ function confirmWorkRemoval(runs,{trash=state.galleryTrash,afterDelete,path}={})
       if (!deleteDialog.open) announce(e.message);
     } finally {
       changingWorks=false;
-      deleteAction.textContent=confirmLabel;
-      deleteButton.disabled=cancelDelete.disabled=originalsBox.disabled=false;
+      deleteButton.textContent="删除";
+      deleteButton.disabled=cancelDelete.disabled=closeDelete.disabled=originalsBox.disabled=false;
       syncPicked();
     }
   };
   deleteDialog.showModal();
 }
-cancelDelete.onclick=()=>deleteDialog.close();
+closeDelete.onclick=cancelDelete.onclick=()=>deleteDialog.close();
 deleteDialog.addEventListener("keydown",event=>{
   if (!deleteDialog.open || !["Escape","Enter"].includes(event.key) || event.defaultPrevented) return;
   event.preventDefault();
   event.stopPropagation();
   if (deleteButton.disabled || event.repeat || event.isComposing || event.keyCode===229 ||
       event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-  // Enter confirms by default. Respect an explicit Tab to the cancel button.
-  if (event.key==="Escape" || event.target===cancelDelete) cancelDelete.click();
-  else deleteButton.click();
+  // Enter on the checkbox or dialog background must never confirm deletion.
+  if (event.key==="Escape" || event.target===cancelDelete || event.target===closeDelete) cancelDelete.click();
+  else if (event.target===deleteButton) deleteButton.click();
 });
 deleteDialog.addEventListener("cancel",event=>{if (deleteButton.disabled) event.preventDefault();});
 deleteDialog.addEventListener("close",()=>{

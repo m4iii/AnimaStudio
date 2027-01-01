@@ -3,18 +3,18 @@
   min-width: 20px; line-height: 20px; padding: 0 var(--space-1); background: var(--wash); color: var(--accent-text);
   font-size: 11px; border-radius: 6px;
 }
-#loraHub { width: min(1130px,94vw); height: min(820px,90dvh); }
-#loraHub[open] { display: flex; flex-direction: column; overflow: hidden; }
-#loraHub { --inset: var(--space-6); }
-.hub-head, #hubTitle, #hubTabs, .hub-foot, .lora-actions, .hub-job {
+#loraHub { width: min(1130px,94vw); height: min(820px,90dvh); --inset: var(--dialog-inset); }
+#hubTitle, #hubTabs, .lora-actions, .hub-job {
   display: flex; align-items: center; gap: var(--space-3); flex-shrink: 0;
 }
-.hub-head { padding: var(--space-4) var(--inset) var(--space-2); }
-#hubTitle .ic { color: var(--accent-text); width: 22px; height: 22px; }
+.hub-head > .dialog-close { margin-left: 0; }
+#hubTitle { gap: var(--space-2); flex-shrink: 1; }
+#hubTitle .ic { color: var(--accent-text); width: var(--dialog-icon); height: var(--dialog-icon); }
 .hub-base { color: var(--accent-text); font-size: 12px; background: var(--wash); padding: var(--space-1) var(--space-2); border-radius: 5px; }
-#hubManageKey { margin-left: auto; height: 34px; padding: 0 var(--space-2); font-size: 13px; white-space: nowrap; }
+#hubManageKey { margin-left: auto; height: var(--dialog-hit); padding: 0 var(--space-2); font-size: 13px; white-space: nowrap; flex: none; }
 #hubManageKey:hover { color: var(--accent-text); background: var(--wash); }
-#hubTabs { padding: 0 var(--inset); gap: var(--space-6); border-bottom: 1px solid var(--line); color: var(--muted); }
+#hubTabs { padding: 0 var(--inset); gap: var(--space-6); border-bottom: 1px solid var(--line); color: var(--muted); overflow-x: auto; scrollbar-width: none; }
+#hubTabs > button { flex: none; }
 #hubTabs button { height: 44px; font-size: 14px; border-bottom: 2px solid transparent; border-radius: 0; }
 #hubTabs button[aria-pressed=true] { border-color: var(--accent); color: var(--ink); font-weight: 650; }
 #hubTabs button:hover, #hubRefresh:hover, #hubMore:hover { color: var(--accent-text); }
@@ -49,8 +49,8 @@
 #hubResults { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(100%,330px),1fr)); gap: var(--space-4); }
 #hubResults.job-list { grid-template-columns: minmax(0,1fr); gap: 0; }
 #hubMore { color: var(--type); background: var(--soft); margin: var(--space-4) auto; display: flex; font-size: 13px; padding: var(--space-2) var(--space-4); }
-.hub-foot { border-top: 1px solid var(--line); padding: var(--space-3) var(--inset); justify-content: space-between; font-size: 13px; color: var(--type); }
-#hubRefresh { flex-shrink: 0; height: 30px; }
+.hub-foot { justify-content: space-between; font-size: 13px; color: var(--type); }
+#hubRefresh { margin-right: calc(-1 * var(--space-2)); min-width: 0; }
 #hubFeedback { flex: 1; }
 #hubRefresh .ic { width: 15px; height: 15px; }
 .lora-card {
@@ -116,15 +116,11 @@ a.lora-tool:active { opacity: .78; }
 #hubJobMenu { position: absolute; width: min(164px, calc(100% - 16px)); max-height: calc(100% - 16px); }
 .hub-job progress { display: block; width: 100%; margin: var(--space-2) 0; height: 6px; accent-color: var(--accent); }
 .hub-job button { flex-shrink: 0; }
-#hubAuthorize { width: min(410px,94vw); padding: var(--space-6); }
-#hubAuthForm header, .hub-auth-field, .hub-auth-actions {
+.hub-auth-field {
   display: flex; align-items: center; justify-content: space-between; gap: var(--space-3);
 }
-#hubAuthTitle { font-size: 17px; color: var(--ink); }
-#hubAuthClose { margin-left: auto; flex: none; }
 #hubKeyStatus { font-size: 12px; color: var(--muted); font-weight: 550; white-space: nowrap; }
 #hubKeyStatus.is-saved { color: var(--success); }
-#hubAuthNote { margin-top: var(--space-2); font-size: 13px; line-height: 1.65; }
 #hubAuthVersion { margin: var(--space-2) 0; font-size: 14px; font-weight: 550; line-height: 1.5; overflow-wrap: anywhere; }
 .hub-auth-field { margin-top: var(--space-4); font-size: 13px; font-weight: 550; }
 .hub-auth-field a { color: var(--accent-text); font-size: 12px; text-decoration: none; }
@@ -136,13 +132,9 @@ a.lora-tool:active { opacity: .78; }
 #hubApiKey:focus { border-color: var(--accent); }
 #hubRememberRow { display: flex; gap: var(--space-2); margin-top: var(--space-3); font-size: 13px; }
 #hubAuthError { margin-top: var(--space-3); color: var(--error); font-size: 13px; }
-.hub-auth-actions { margin-top: var(--space-6); }
-.hub-auth-actions .quiet { min-height: 36px; font-size: 13px; }
-.hub-auth-actions .primary, #hubConfirmRemoval { height: 36px; width: auto; padding: 0 var(--space-4); font-size: 13px; }
-#hubRemoveKey, #hubConfirmRemoval { color: var(--error); }
+#hubRemoveKey, #hubNoKey { margin-right: auto; margin-left: calc(-1 * var(--space-2)); }
+#hubRemoveKey { color: var(--error); }
 #hubRemoveKey:hover { text-decoration: underline; text-underline-offset: 3px; }
-#hubConfirmRemoval { background: color-mix(in srgb, var(--error) 10%, var(--surface)); font-weight: 600; }
-#hubConfirmRemoval:hover { background: color-mix(in srgb, var(--error) 17%, var(--surface)); }
 .hub-empty { grid-column: 1/-1; margin: 16% auto; color: var(--muted); font-size: 14px; }
 #artistLoras { margin-top: var(--space-4); padding-top: var(--space-4); border-top: 1px solid var(--line); flex-shrink: 0; }
 #artistLoras .line { justify-content: space-between; }
@@ -170,16 +162,16 @@ a.lora-tool:active { opacity: .78; }
   #hubSearch .box-select .ic { right: 4px; }
   #hubTabs { gap: var(--space-4); }
   #hubTabs button { font-size: 13px; height: 39px; }
-  .hub-head { padding-block: var(--space-3) var(--space-1); }
-  .hub-foot, #hubNotice { font-size: 12px; padding-block: var(--space-2); }
-  #loraHub { --inset: var(--space-4); width: 96vw; height: 94dvh; }
+  #hubNotice { font-size: 12px; padding-block: var(--space-2); }
+  #loraHub { width: 96vw; height: 94dvh; }
 }
 @media (max-width: 510px) {
   #hubResults .lora-card { grid-template-columns: 80px minmax(0,1fr); padding: 10px; gap: 10px; }
   .lora-actions { gap: 2px; }
   .lora-tool { width: 28px; }
   .hub-head .hub-base { display: none; }
-  .hub-head, #hubTitle, #hubAuthForm header { gap: var(--space-2); }
   #hubManageKey { padding: 0 var(--space-1); }
-  #hubAuthorize { padding: var(--space-4); }
+}
+@media (max-width: 360px) {
+  #hubTitle .ic { display: none; }
 }

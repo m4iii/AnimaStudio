@@ -37,7 +37,7 @@
   }
   function position() {
     const anchor=version.getBoundingClientRect();
-    const x=Math.min(anchor.left,window.innerWidth-316);
+    const x=Math.min(anchor.left,window.innerWidth-panel.offsetWidth-12);
     // In the two-row header the search field and GitHub link sit below the version.
     const y=window.innerWidth<=740 ? version.closest(".mast").getBoundingClientRect().bottom+6 : anchor.bottom+10;
     panel.style.setProperty("--release-x",Math.round(Math.max(12,x))+"px");
@@ -45,9 +45,9 @@
   }
   function open() {
     if (panel.open) return;
-    position();
     version.setAttribute("aria-expanded","true");
     panel.show();
+    position();
   }
   function dismiss(restoreFocus=false) {
     if (installing || !panel.open) return;
@@ -124,7 +124,11 @@
   close.onclick=()=>dismiss(true);
   panel.addEventListener("cancel",e=>{ e.preventDefault(); dismiss(true); });
   document.addEventListener("keydown",e=>{
-    if (panel.open && e.key==="Escape") { e.preventDefault(); e.stopPropagation(); dismiss(true); }
+    if (panel.open && e.key==="Escape" && !e.isComposing && !document.querySelector("dialog:modal")) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) dismiss(true);
+    }
   },true);
   function outside(e) {
     if (panel.open && !panel.contains(e.target) && !version.contains(e.target)) dismiss();

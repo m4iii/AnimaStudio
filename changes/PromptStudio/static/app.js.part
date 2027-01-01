@@ -66,16 +66,90 @@ document.addEventListener("keydown",event => {
     search.select?.();
   }
 });
-for (const dialog of document.querySelectorAll("dialog")) {
-  dialog.addEventListener("click",event => {
-    if (event.target !== dialog || (dialog===deleteDialog && deleteButton.disabled)) return;
-    const rect = dialog.getBoundingClientRect();
-    if (event.clientX < rect.left || event.clientY < rect.top ||
-        event.clientX > rect.right || event.clientY > rect.bottom) {
-      if (dialog.id==="queuePromptDialog") queueEditor.dismiss();
-      else dialog.close();
-@@ANIMA_BASE 127 128
-@@ANIMA_BASE 192 195
+// Queue actions and dialogs share a hint. Mount it outside scrolling panels
+// while respecting the top layer of dialogs and fullscreen previews.
+(() => {
+  const hint=document.createElement("div"), label=document.createElement("span"), key=document.createElement("kbd");
+  hint.className="dialog-shortcut";
+  hint.setAttribute("aria-hidden","true");
+  hint.append(label,key);
+  const names={Escape:"Esc",ArrowLeft:"←",ArrowRight:"→","-":"−"};
+  let anchor=null, timer;
+  function hide() {
+    if (!anchor) return;
+    clearTimeout(timer);
+    hint.remove();
+    anchor=null;
+  }
+  function show(button) {
+    if (!button.getClientRects().length || button.disabled) return;
+    const shortcut=button.getAttribute("aria-keyshortcuts");
+    key.hidden=!shortcut;
+    key.textContent=names[shortcut] || shortcut || "";
+    label.textContent=button.dataset.hint || button.getAttribute("aria-description") || button.getAttribute("aria-label") || button.textContent.trim();
+    const full=document.fullscreenElement;
+    (full?.contains(button) ? full : button.closest("dialog") || document.body).append(hint);
+    const rect=button.getBoundingClientRect(), width=hint.offsetWidth, height=hint.offsetHeight;
+    const x=rect.left+(rect.width-width)/2;
+    const row=button.closest(".preview-bar")?.getBoundingClientRect() || rect;
+    const above=button.closest("#runQueue") && row.top>=height+16;
+    const y=!above && row.bottom+height+16<=innerHeight ? row.bottom+8 : row.top-height-8;
+    hint.style.left=Math.max(8,Math.min(innerWidth-width-8,x))+"px";
+    hint.style.top=Math.max(8,y)+"px";
+  }
+  for (const dialog of document.querySelectorAll("dialog")) {
+    dialog.addEventListener("click",event=>{
+      // Use the same exit as × so pending saves and nested confirmations are respected.
+      if (event.target!==dialog || !dialog.open) return;
+      const rect=dialog.getBoundingClientRect();
+      if (event.clientX>=rect.left && event.clientY>=rect.top &&
+          event.clientX<=rect.right && event.clientY<=rect.bottom) return;
+      const layer=dialog.querySelector(".studio-confirm:not([hidden])") || dialog;
+      layer.querySelector(".dialog-close:not([hidden])")?.click();
+    });
+    dialog.addEventListener("keydown",event=>{
+      if (event.key==="Escape" && event.repeat) event.preventDefault();
+    },true);
+  }
+  const queue=byId("runQueue");
+  for (const scope of [...document.querySelectorAll("dialog"),queue]) {
+    let tabbing=false;
+    scope.addEventListener("keydown",event=>{
+      tabbing=event.key==="Tab";
+      hide();
+    },true);
+    scope.addEventListener("pointerover",event=>{
+      if (event.pointerType==="touch") return;
+      const button=event.target.closest("button[aria-keyshortcuts],a[aria-keyshortcuts],[data-hint]");
+      if (!button || anchor===button) return;
+      hide();
+      anchor=button;
+      timer=setTimeout(()=>show(button),250);
+    });
+    scope.addEventListener("pointerout",event=>{
+      if (anchor && !anchor.contains(event.relatedTarget)) hide();
+    });
+    scope.addEventListener("focusin",event=>{
+      hide();
+      const button=event.target;
+      if ((tabbing || scope===queue) && button.matches(":is([aria-keyshortcuts],[data-hint]):focus-visible")) {
+        anchor=button;
+        show(button);
+      }
+      tabbing=false;
+    });
+    scope.addEventListener("keyup",()=>{tabbing=false;});
+    for (const type of ["pointerdown","focusout","close","scroll"]) scope.addEventListener(type,hide,true);
+  }
+  new MutationObserver(()=>{
+    if (!anchor) return;
+    if (!anchor.isConnected || (queue.contains(anchor) && (anchor.closest("[hidden]") || anchor.disabled ||
+        (anchor.dataset.hint && anchor.dataset.hint!==label.textContent)))) hide();
+  }).observe(queue,{attributeFilter:["hidden","disabled","data-hint"],subtree:true});
+  window.addEventListener("resize",hide);
+  document.addEventListener("fullscreenchange",hide);
+})();
+
 artistView.init();
 @@ANIMA_BASE 1264 1265
   .then(activeTasks => {

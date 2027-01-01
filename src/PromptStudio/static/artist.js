@@ -404,7 +404,8 @@ const artistView = (() => {
     renderMemberships(tag);
     updatePick();
     dialog.showModal();
-    dialog.scrollTop = 0;
+    dialog.querySelector(".art-view").scrollTop = 0;
+    dialog.querySelector(".art-info").scrollTop = 0;
     window.animaLoras?.artist(tag);
   }
 

@@ -5,7 +5,7 @@
 const queueEditor=(()=>{
   const dialog=byId("queuePromptDialog"), body=byId("queuePromptBody"), message=byId("queuePromptStatus");
   const save=byId("queuePromptSave"), close=byId("queuePromptClose"), confirm=byId("queueEditConfirm");
-  const done=byId("queuePromptConfirm"), keep=byId("queueEditKeep");
+  const done=byId("queuePromptConfirm"), keep=byId("queueEditKeep"), cancel=byId("queueEditCancel");
   const discard=byId("queueEditDiscard"), commitButton=byId("queueEditCommit");
   const headers={"X-Anima-Studio":"queue"};
   let session=null;
@@ -576,14 +576,14 @@ const queueEditor=(()=>{
 
   function updateConfirmation(changes) {
     const canSave=session.editable;
-    byId("queueEditConfirmTitle").textContent=canSave ? "要保存对任务 #"+session.job.number+" 的修改吗？" : "要放弃修改吗？";
+    byId("queueEditConfirmTitle").textContent=canSave ? "保存任务 #"+session.job.number+" 的修改？" : "放弃修改？";
     byId("queueEditConfirmText").textContent=canSave ?
       session.form.confirmationText(changes) :
       "任务 #"+session.job.number+" 已无法保存。关闭后将丢失本次修改。";
     const label=canSave ? "取消关闭，继续编辑" : "返回查看";
     keep.setAttribute("aria-label",label);
-    keep.title=label+" (Esc)";
     commitButton.hidden=!canSave;
+    discard.classList.toggle("confirm-danger",!canSave);
   }
   function dismiss() {
     if (session?.saving || confirm.open) return;
@@ -599,7 +599,7 @@ const queueEditor=(()=>{
     showActions(false);
     if (confirm.open) {
       updateConfirmation();
-      keep.focus();
+      cancel.focus();
     }
     status(reason,true);
   }
@@ -689,7 +689,7 @@ const queueEditor=(()=>{
   close.onclick=dismiss;
   save.onclick=()=>commit(false);
   done.onclick=()=>session?.editable ? commit(true) : dismiss();
-  keep.onclick=()=>confirm.close();
+  keep.onclick=cancel.onclick=()=>confirm.close();
   discard.onclick=()=>{confirm.close();dialog.close();};
   commitButton.onclick=()=>{confirm.close();commit(true);};
   dialog.addEventListener("cancel",event=>{event.preventDefault();dismiss();});
