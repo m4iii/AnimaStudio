@@ -106,6 +106,12 @@ py -3.12 -m pip download --only-binary=:all: --dest .\wheels -r .\src\PromptStud
 
 </details>
 
+### 卸载 Studio，保留个人数据
+
+用 `main` 分支的 `Install.cmd` 新装或更新后，先退出 Studio，再双击工作区里的 `Uninstall.cmd`。核对目录后输入 `Y` 并回车，直接回车可取消。只想预览时，在工作区运行 `.\Uninstall.cmd --dry-run`。
+
+卸载会保留**模型、LoRA、图库、个人配置、工作流、词库和备份**，也不会改动 ComfyUI。只移除安装清单中未改动的程序文件，以及由安装器创建且未改动的独立 Python 环境。以后用 `Install.cmd` 装回原目录，就能继续使用保留的数据。
+
 ## 模型和可选组件
 
 **第一次生图可以先用标准工作流，跳过 LoRA 配置。** 在 [Anima 官方模型目录][weights] 找到下面三个文件，确认 ComfyUI 能选到它们。已有的模型可以复用，安装工具不会下载权重。

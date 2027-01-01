@@ -12,6 +12,7 @@ import sys
 import tempfile
 import venv
 
+import uninstall
 from assemble import HERE, digest, inside, materialize, prepare, read, save_installation
 
 sys.path.insert(0, str(HERE/"src/PromptStudio"))
@@ -290,8 +291,6 @@ def configure(root,port,studio_port,paths,models):
                     inputs[field] = name
         path.write_text(json.dumps(graph,ensure_ascii=False,indent=2)+"\n",encoding="utf8")
     (root/"Runtime/studio-paths.json").write_text(json.dumps(paths,ensure_ascii=False,indent=2),encoding="utf8")
-    (root/"Runtime/start_studio.py").write_text(RUNNER,encoding="utf8")
-    (root/"Start_Studio.cmd").write_text(START,encoding="ascii",newline="\r\n")
 
 
 def dependencies(root, wheels, *, upgrading=False):
@@ -329,21 +328,38 @@ def dependencies(root, wheels, *, upgrading=False):
     return env_path
 
 
-def add_launcher(root, env_path):
-    """Source-only installs may predate the Windows launcher. Never overwrite a custom one."""
-    launcher = root/"Start_Studio.cmd"
-    if launcher.exists() or launcher.is_symlink():
-        return
-    runtime = root/"Runtime"
-    paths, runner = runtime/"studio-paths.json", runtime/"start_studio.py"
-    if runner.exists() or runner.is_symlink() or paths.resolve()!=paths:
-        return
+def install_tools(root, env_path, created=False):
+    """Install the two shortcuts without claiming a pre-existing Python environment."""
+    paths = uninstall.checked(root, "Runtime/studio-paths.json")
     if not paths.exists():
-        paths.write_text("{}", encoding="utf8")
-    with runner.open("x",encoding="utf8") as out:
-        out.write(RUNNER)
-    with launcher.open("x",encoding="ascii",newline="\r\n") as out:
-        out.write(START.replace(".venv\\",str(env_path.relative_to(root))+"\\"))
+        with paths.open("x", encoding="utf8") as out:
+            out.write("{}")
+    receipt = uninstall.checked(root, uninstall.OWNED)
+    previous = receipt.read_bytes() if receipt.is_file() else None
+    owned = json.loads(previous) if previous else {}
+    launchers = owned.setdefault("launchers", {})
+    if created and env_path == root/".venv" and env_path.is_dir():
+        owned["environment"] = uninstall.environment_digest(env_path)
+    for name, text in {
+        "Start_Studio.cmd": START.replace(".venv\\",str(env_path.relative_to(root))+"\\"),
+        "Runtime/start_studio.py": RUNNER,
+        "Runtime/uninstall.py": read(HERE/"uninstall.py"),
+        "Uninstall.cmd": read(HERE/"Uninstall.cmd").replace("%~dp0uninstall.py", "%~dp0Runtime\\uninstall.py"),
+    }.items():
+        path = uninstall.checked(root, name)
+        try:
+            before = uninstall.checksum(path) if path.is_file() else None
+        except UnicodeError:
+            continue
+        if before != digest(text):
+            if before != launchers.get(name) and before is not None:
+                continue
+            if name.endswith(".cmd"):
+                text = text.replace("\n", "\r\n")
+            studio_update.atomic(path, text.encode("utf8"))
+        launchers[name] = uninstall.checksum(path)
+    if not previous or json.loads(previous) != owned:
+        studio_update.write_json(receipt, owned)
 
 
 def installed(root):
@@ -384,24 +400,25 @@ def migrate(root, base, wheels=None):
             if not studio_update.PROGRAM.fullmatch(name):
                 continue
             prior = old["files"].get(name, {}).get("sha256")
-            if prior == entry["sha256"]:
-                continue
             path = studio_update.target(root, name)
+            if prior == entry["sha256"] and path.is_file():
+                continue
             saved = path.read_bytes() if path.is_file() else None
             actual = digest(studio_update.normalized(saved)) if saved is not None else None
             if actual == entry["sha256"]:
                 continue
-            if actual != prior:
+            if actual is not None and actual != prior:
                 raise ValueError("文件有本地改动，已保留原文件 " + name)
             new = (stage/name).read_bytes()
             if name.endswith(".py"):
                 compile(new, name, "exec")
             plan[name] = (saved, new)
+        created = not (root/".venv").exists()
         env_path=dependencies(root, wheels, upgrading=True)
         marker = root/studio_update.META
         manifest = (stage/studio_update.META).read_bytes()
         if not plan and before == manifest:
-            add_launcher(root,env_path)
+            install_tools(root,env_path,created)
             print("Studio 已是当前安装包版本。")
             return
         if listening(int(json.loads((root/"PromptStudio/config.json").read_bytes())["server"]["port"])):
@@ -420,7 +437,16 @@ def migrate(root, base, wheels=None):
             if legacy and not marker.exists():
                 marker.parent.rename(job/"unused-installation")
             raise
-    add_launcher(root,env_path)
+        # Restore missing CLI tools on reinstall without replacing user scripts.
+        for source in (stage/"Scripts").glob("*.py"):
+            name = "Scripts/" + source.name
+            if uninstall.SCRIPT.fullmatch(name):
+                dest = uninstall.checked(root, name)
+                if not dest.exists():
+                    dest.parent.mkdir(exist_ok=True)
+                    with dest.open("xb") as out:
+                        out.write(source.read_bytes())
+    install_tools(root,env_path,created)
     print("Studio 已更新，原程序备份",job)
 
 
@@ -446,7 +472,10 @@ def main():
     if a.dependencies:
         if not (a.dependencies/studio_update.META).is_file():
             parser.error("请指定已组装的工作区")
-        dependencies(a.dependencies.resolve(), a.wheels.resolve() if a.wheels else HERE/"wheels")
+        root = a.dependencies.resolve()
+        created = not (root/".venv").exists()
+        environment = dependencies(root, a.wheels.resolve() if a.wheels else HERE/"wheels")
+        install_tools(root, environment, created)
         return
     existing=(a.upgrade or a.out).resolve()
     if (a.upgrade or a.out).is_symlink() or (a.upgrade or a.out).is_junction():
@@ -486,7 +515,8 @@ def main():
         if dest.exists():
             raise FileExistsError(dest)
         stage.rename(dest)
-    dependencies(dest,wheels)
+    environment = dependencies(dest,wheels)
+    install_tools(dest,environment,created=True)
     print("Studio 地址",f"http://127.0.0.1:{ui}")
     print("如需映射工作区 LoRA 目录，启动 ComfyUI 时加 --extra-model-paths-config",dest/"extra_model_paths.yaml")
     print("启动 Studio",dest/"Start_Studio.cmd")

@@ -10,6 +10,7 @@ from assemble import HERE, inside, read, digest, materialize, entries
 
 ROOT_FILES = ("README.md", "CHANGELOG.md", "LICENSE", "NOTICE.md", ".gitignore", ".gitattributes",
               "assemble.py", "assembly.json", "release.py", "Install.cmd", "deploy.py",
+              "Uninstall.cmd", "uninstall.py", "test_uninstall.py",
               "test_deploy.py", "requirements.txt", "migration-0.1.0.json", "docs/images/studio.png", "docs/images/loras.png")
 VERSION = re.compile(r"v(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){2}(?:-(?:alpha|beta)\.(?:0|[1-9][0-9]{0,4}))?")
 JSON_FILES = {"Workflows/base.json", "Workflows/custom.json", "Workflows/turbo.json",
