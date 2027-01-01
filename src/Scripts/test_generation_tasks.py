@@ -188,8 +188,56 @@ def test_stop(kind, total, mode, *, pending=False, in_flight=False, escalate=Fal
         assert [r["comfyui"]["prompt_id"] for r in finished["results"]]==saved
         assert finished["completed"]==len(saved) and not finished["error"]
 
+def test_stop_after_image_progress():
+    """Verify the second image on both queue transports without using ComfyUI."""
+    from flask import Flask
+    from anima_studio.tasks import register_tasks
+
+    ready, release = Event(), Event()
+    reports = []
+    now = [100.0]
+
+    def execute(kind, payload, total, report):
+        report("running", 30, 30, 1)
+        now[0] += 60
+        yield {"index": 1}
+        now[0] += 12
+        report("running", 9, 30, 2)
+        reports.append(report)
+        ready.set()
+        assert release.wait(5)
+        yield {"index": 2}
+        report.control.check()
+        raise AssertionError("the third image must not start")
+
+    app = Flask(__name__)
+    register_tasks(app, execute, Mock())
+    client = app.test_client()
+    queue = app.extensions["studio_queue"]
+    path = "/api/tasks/" + uuid4().hex
+    with patch("anima_studio.tasks.monotonic", side_effect=lambda: now[0]):
+        try:
+            client.post(path, json=dict(kind="generate", count=3, submit_to_comfyui=True, final_prompt="lake"))
+            assert ready.wait(3)
+            assert client.post(path+"/cancel", json={"mode": "remaining"}).status_code == 200
+            row = queue.stream_state(True, "")["items"][0]
+            assert row["elapsed"] == 72 and row["total"] == 3 and row["completed"] == 1
+            assert row["image_progress"] == dict(step=9, steps=30, elapsed=12)
+            now[0] += 10
+            reports[0]("running", 24, 30)
+            partial = queue.stream_state(False, "")["item"]["image_progress"]
+            assert partial == dict(step=24, steps=30, elapsed=22)
+            reports[0]("running")
+            assert client.get(path+"?queue=1").json["queue"][0]["image_progress"] == partial
+        finally:
+            release.set()
+        receipt = wait_for(client, path, "cancelled")
+        assert receipt["completed"] == 2 and receipt["total"] == 3
+        assert "image_progress" not in receipt
+
 def run():
     test_fifo()
+    test_stop_after_image_progress()
     test_stop("generate",1,"all")
     test_stop("generate",4,"remaining")
     test_stop("generate",4,"all")

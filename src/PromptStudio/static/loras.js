@@ -192,7 +192,7 @@ window.animaLoras = (() => {
     get("hubAuthSubmit").hidden=!editing;
     get("hubAuthSubmit").textContent=download ? "授权并下载" : mode==="replace" ? "保存新密钥" : "保存密钥";
     if (!authDialog.open) authDialog.showModal();
-    (editing ? keyInput : get(confirm ? "hubAuthBack" : "hubReplaceKey")).focus();
+    (editing ? keyInput : get(confirm ? "hubConfirmRemoval" : "hubReplaceKey")).focus();
   }
   function requestAuth(item) {
     if (!authDialog.open) showAuth("download",item);

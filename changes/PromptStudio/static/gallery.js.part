@@ -864,9 +864,9 @@ deleteDialog.addEventListener("keydown",event=>{
   event.stopPropagation();
   if (deleteButton.disabled || event.repeat || event.isComposing || event.keyCode===229 ||
       event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-  // Enter on the checkbox or dialog background must never confirm deletion.
+  // Enter confirms by default. Tab to Cancel or Close to activate that button instead.
   if (event.key==="Escape" || event.target===cancelDelete || event.target===closeDelete) cancelDelete.click();
-  else if (event.target===deleteButton) deleteButton.click();
+  else if (event.target===deleteButton || event.target===deleteDialog || event.target===originalsBox) deleteButton.click();
 });
 deleteDialog.addEventListener("cancel",event=>{if (deleteButton.disabled) event.preventDefault();});
 deleteDialog.addEventListener("close",()=>{

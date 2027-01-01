@@ -45,8 +45,8 @@ const queuePrompts=(()=>{
     return items;
   }
 
-  function read(job,p) {
-    const meta=(job.kind==="random" ? "随机" : "手动")+" · "+job.total+(job.saving_only ? " 份工作流" : " 张")
+  function read(job,p,displayCount=job.total) {
+    const meta=(job.kind==="random" ? "随机" : "手动")+" · "+displayCount+(job.saving_only ? " 份工作流" : " 张")
       +(job.width && job.height ? " · "+job.width+" × "+job.height : "");
     if (!p) return {job,meta};
     const random=job.kind==="random", trial=random && !!p.queue_preview;
@@ -128,8 +128,9 @@ const queuePrompts=(()=>{
     if (text!=null) el.textContent=text;
     return el;
   }
-  function rows(jobs,getPayload) {
-    const entries=jobs.map(job=>read(job,getPayload(job.id)));
+  function rows(jobs,getPayload,singleCurrent=false) {
+    // The live row can follow one image without changing the editor's batch settings.
+    const entries=jobs.map((job,i)=>read(job,getPayload(job.id),singleCurrent && i===0 ? 1 : job.total));
     const common=new Set(entries[0]?.focus?.map(promptWordKey));
     for (const entry of entries.slice(1)) {
       const keys=new Set(entry.words?.map(promptWordKey));

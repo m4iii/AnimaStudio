@@ -35,7 +35,6 @@
   --action: color-mix(in srgb, var(--accent) 88%, #000);
   --action-hover: color-mix(in srgb, var(--accent) 81%, #000);
   --action-text: #fff;
-  --shortcut: var(--action-text);
   --inverse: #fff;
   --image-bed: #f1f1ef;
   --caption: #202125;
@@ -113,7 +112,6 @@
   --action: #3b3e40;
   --action-text: #f6f5f3;
   --action-hover: #474b4e;
-  --shortcut: var(--chip-translation);
   --selection-bg: #4d5154;
   --selection-fg: var(--action-text);
   --inverse: var(--canvas);
@@ -1095,7 +1093,6 @@ textarea { color: var(--ink); padding: var(--space-3); width: 100%; line-height:
 @container (max-width: 295px) { .run-count label span { display: none; } }
 @container (max-width: 267px) { .run-count label { display: none; } }
 @container (max-width: 249px) {
-  :is(#generateBtn, #runRandomBtn) kbd { position: static; }
   :is(#generateBtn, #runRandomBtn):not(.loading):not(:has(+ .stop-task)) > .ic { display: none; }
 }
 @media (pointer: coarse) {
@@ -1119,12 +1116,9 @@ textarea { color: var(--ink); padding: var(--space-3); width: 100%; line-height:
 }
 .generate .primary, .generate .stop-task { height: 48px; border-radius: 8px; gap: var(--control-gap); }
 .primary > .ic { width: 20px; height: 20px; }
-.primary kbd { position: absolute; right: 16px; font-size: 12px; font-weight: 500; color: var(--shortcut); display: flex; align-items: center; gap: var(--space-1); }
-.primary kbd .ic { width: 16px; height: 16px; }
 .primary:hover { background: var(--action-hover); }
 .primary:focus-visible { outline-color: var(--ink); }
 .primary.loading { opacity: .8; cursor: wait; font-variant-numeric: tabular-nums; }
-.primary.loading kbd, .primary:has(+ .stop-task) kbd { display: none; }
 .loading .ic:first-child, .busy > .ic, .generate .primary:has(+ .stop-task) > .ic,
 #runQueue:not([hidden]) .queue-spinner { animation: turn 1.6s linear infinite; }
 @keyframes turn { to { transform: rotate(360deg); } }
@@ -1837,10 +1831,8 @@ pre { font-size: 12px; color: var(--type); white-space: pre-wrap; overflow-wrap:
 .action-menu [role=separator] { margin: var(--space-1) var(--space-2); height: 1px; background: var(--line); }
 .action-menu :is(#workTrash,.job-dismiss), .action-menu :is(#workTrash,.job-dismiss) .ic { color: var(--error); }
 .action-menu :is(#workTrash,.job-dismiss):is(:hover,:focus-visible) { background: color-mix(in srgb,var(--error) 9%,transparent); }
-#workMenu kbd { margin-left: auto; font-size: 11px; color: var(--muted); }
 @media (pointer:coarse), (max-width:740px) {
   .work-more, .work-favorite { --work-button-size: 40px; }
-  #workMenu kbd { display: none; }
   .action-menu :is(button,a) { height: 44px; font-size: 14px; }
 }
 /* Short confirmations share one safe exit, exposed in both the header and footer. */
@@ -2348,7 +2340,6 @@ pre { font-size: 12px; color: var(--type); white-space: pre-wrap; overflow-wrap:
   --action-hover: color-mix(in srgb, var(--accent) 81%, #000);
   --action-text: #fff;
   --accent-text: var(--action-text);
-  --shortcut: var(--action-text);
   box-shadow: none;
 }
 

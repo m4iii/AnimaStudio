@@ -66,8 +66,71 @@ document.addEventListener("keydown",event => {
     search.select?.();
   }
 });
-// Queue actions and dialogs share a hint. Mount it outside scrolling panels
-// while respecting the top layer of dialogs and fullscreen previews.
+// Keep keyboard actions local to the open dialog or its current confirmation.
+(() => {
+  const activeLayer=dialog=>dialog.querySelector(".studio-confirm:not([hidden])") || dialog;
+  function shortcut(event) {
+    const dialog=event.currentTarget;
+    if (!dialog.open || event.defaultPrevented) return;
+    const enter=event.key==="Enter", escape=event.key==="Escape";
+    const save=event.ctrlKey && event.key?.toLowerCase()==="s";
+    if (!enter && !escape && !save) return;
+    const target=event.target;
+    const editing=target.closest("input,textarea,select,[contenteditable],[role=textbox]");
+    if (event.isComposing || event.keyCode===229) {
+      if (!editing) event.preventDefault();
+      return;
+    }
+    if (event.altKey || event.shiftKey || event.metaKey || (escape && event.ctrlKey)) {
+      if (!editing && (enter || escape)) event.preventDefault();
+      return;
+    }
+    if (event.repeat && (escape || (enter && !editing?.matches("textarea,[contenteditable]")))) {
+      event.preventDefault();
+      return;
+    }
+    const layer=activeLayer(dialog);
+    let action;
+    if (escape) {
+      action=layer.querySelector(".dialog-close:not([hidden])");
+    } else if (event.ctrlKey) {
+      const key=save ? "Control+S" : "Control+Enter";
+      action=layer.querySelector('button[aria-keyshortcuts="'+key+'"]');
+      // A modified Enter must not activate the focused confirmation by default.
+      if (!action && enter && !editing) event.preventDefault();
+    } else {
+      // Native form submission, dropdowns, multiline editing and links own Enter.
+      if (editing || target.closest("a,summary")) return;
+      action=target.closest("button");
+      if (!action) {
+        action=Array.from(layer.querySelectorAll('button[aria-keyshortcuts="Enter"]')).find(button=>{
+          const form=button.closest("form");
+          return !button.closest("[hidden],[inert]") && (!form || form.matches('[method="dialog"]') || form.contains(target));
+        });
+      }
+    }
+    if (!action) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!event.repeat && !action.disabled && !action.closest("[hidden],[inert]") &&
+        action.getAttribute("aria-disabled")!=="true") action.click();
+  }
+  for (const dialog of document.querySelectorAll("dialog")) {
+    dialog.addEventListener("click",event=>{
+      if (event.target!==dialog || !dialog.open) return;
+      const rect=dialog.getBoundingClientRect();
+      if (event.clientX>=rect.left && event.clientY>=rect.top &&
+          event.clientX<=rect.right && event.clientY<=rect.bottom) return;
+      activeLayer(dialog).querySelector(".dialog-close:not([hidden])")?.click();
+    });
+    // Preview, gallery deletion and the non-modal updater have dedicated key handlers.
+    if (!["imagePreview","deleteDialog","releasePanel"].includes(dialog.id)) {
+      dialog.addEventListener("keydown",shortcut);
+    }
+  }
+})();
+
+// Shortcut hints stay outside scrolling panels and inside the current top layer.
 (() => {
   const hint=document.createElement("div"), label=document.createElement("span"), key=document.createElement("kbd");
   hint.className="dialog-shortcut";
@@ -82,10 +145,11 @@ document.addEventListener("keydown",event => {
     anchor=null;
   }
   function show(button) {
-    if (!button.getClientRects().length || button.disabled) return;
+    if (button!==anchor || !button.isConnected || !button.getClientRects().length ||
+        button.disabled || button.getAttribute("aria-disabled")==="true") return hide();
     const shortcut=button.getAttribute("aria-keyshortcuts");
     key.hidden=!shortcut;
-    key.textContent=names[shortcut] || shortcut || "";
+    key.textContent=names[shortcut] || shortcut?.replace("Control+","Ctrl+") || "";
     label.textContent=button.dataset.hint || button.getAttribute("aria-description") || button.getAttribute("aria-label") || button.textContent.trim();
     const full=document.fullscreenElement;
     (full?.contains(button) ? full : button.closest("dialog") || document.body).append(hint);
@@ -97,57 +161,25 @@ document.addEventListener("keydown",event => {
     hint.style.left=Math.max(8,Math.min(innerWidth-width-8,x))+"px";
     hint.style.top=Math.max(8,y)+"px";
   }
-  for (const dialog of document.querySelectorAll("dialog")) {
-    dialog.addEventListener("click",event=>{
-      // Use the same exit as × so pending saves and nested confirmations are respected.
-      if (event.target!==dialog || !dialog.open) return;
-      const rect=dialog.getBoundingClientRect();
-      if (event.clientX>=rect.left && event.clientY>=rect.top &&
-          event.clientX<=rect.right && event.clientY<=rect.bottom) return;
-      const layer=dialog.querySelector(".studio-confirm:not([hidden])") || dialog;
-      layer.querySelector(".dialog-close:not([hidden])")?.click();
-    });
-    dialog.addEventListener("keydown",event=>{
-      if (event.key==="Escape" && event.repeat) event.preventDefault();
-    },true);
-  }
-  const queue=byId("runQueue");
-  for (const scope of [...document.querySelectorAll("dialog"),queue]) {
-    let tabbing=false;
-    scope.addEventListener("keydown",event=>{
-      tabbing=event.key==="Tab";
-      hide();
-    },true);
-    scope.addEventListener("pointerover",event=>{
-      if (event.pointerType==="touch") return;
-      const button=event.target.closest("button[aria-keyshortcuts],a[aria-keyshortcuts],[data-hint]");
-      if (!button || anchor===button) return;
-      hide();
-      anchor=button;
-      timer=setTimeout(()=>show(button),250);
-    });
-    scope.addEventListener("pointerout",event=>{
-      if (anchor && !anchor.contains(event.relatedTarget)) hide();
-    });
-    scope.addEventListener("focusin",event=>{
-      hide();
-      const button=event.target;
-      if ((tabbing || scope===queue) && button.matches(":is([aria-keyshortcuts],[data-hint]):focus-visible")) {
-        anchor=button;
-        show(button);
-      }
-      tabbing=false;
-    });
-    scope.addEventListener("keyup",()=>{tabbing=false;});
-    for (const type of ["pointerdown","focusout","close","scroll"]) scope.addEventListener(type,hide,true);
+  document.addEventListener("pointerover",event=>{
+    if (event.pointerType==="touch") return;
+    const button=event.target.closest("button[aria-keyshortcuts],a[aria-keyshortcuts],[data-hint]");
+    if (!button || anchor===button) return;
+    hide();
+    anchor=button;
+    timer=setTimeout(()=>show(button),250);
+  });
+  document.addEventListener("pointerout",event=>{
+    if (anchor && !anchor.contains(event.relatedTarget)) hide();
+  });
+  for (const type of ["keydown","pointerdown","focusout","close","scroll","fullscreenchange"]) {
+    document.addEventListener(type,hide,true);
   }
   new MutationObserver(()=>{
-    if (!anchor) return;
-    if (!anchor.isConnected || (queue.contains(anchor) && (anchor.closest("[hidden]") || anchor.disabled ||
-        (anchor.dataset.hint && anchor.dataset.hint!==label.textContent)))) hide();
-  }).observe(queue,{attributeFilter:["hidden","disabled","data-hint"],subtree:true});
+    if (anchor && (!anchor.isConnected || anchor.closest("[hidden]") || anchor.disabled ||
+        (anchor.dataset.hint && anchor.dataset.hint!==label.textContent))) hide();
+  }).observe(byId("runQueue"),{attributeFilter:["hidden","disabled","data-hint"],subtree:true});
   window.addEventListener("resize",hide);
-  document.addEventListener("fullscreenchange",hide);
 })();
 
 artistView.init();

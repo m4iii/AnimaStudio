@@ -620,7 +620,7 @@ const outfitPicker = (() => {
   function setConfirm(show,restoreFocus=false) {
     confirm.hidden=!show;
     exclude.setAttribute("aria-expanded",String(show));
-    if (show) byId("outfitCancel").focus({preventScroll:true});
+    if (show) byId("outfitAccept").focus({preventScroll:true});
     else if (restoreFocus) exclude.focus({preventScroll:true});
   }
   function open(target,button) {

@@ -153,6 +153,10 @@ class TaskProgress:
                     and (index is None or self.task.get("current") == index)):
                 return
             self.task.update(phase=phase, step=step, steps=steps)
+            # Node changes clear step/steps. Keep only sampler measurements for
+            # this image, never the number of workflows submitted in advance.
+            if phase == "running" and steps:
+                self.task["image_sample"] = (step, steps)
             if index is not None:
                 self.task["current"] = index
             if self.notify:
@@ -239,6 +243,9 @@ def register_tasks(app, run, log, validate_edit=None):
                             # The journal has stopped dispatch of the next job.
                             pass
                     task.update(phase="preparing", step=0, steps=0)
+                    if task["total"] > 1 and not report.control.mode:
+                        task["image_offset"] = monotonic() - task["started"]
+                        task.pop("image_sample", None)
                     events.progress()
                     lock.notify_all()
                 # Notify the result owner separately from the shared queue.
@@ -339,12 +346,19 @@ def register_tasks(app, run, log, validate_edit=None):
         mode = task["control"].mode
         phase = "cancelling" if mode and not task["finished"] else task["phase"]
         elapsed = (task["finished"] or monotonic()) - task["started"] if task["started"] is not None else 0
-        return dict(id=task["id"], number=task["number"], kind=task["kind"], phase=phase,
-                    edit_id=task["edit_id"],
-                    cancel_mode=mode, saving_only=task["saving_only"], total=task["total"],
-                    current=task["current"], step=task["step"], steps=task["steps"],
-                    width=task["width"], height=task["height"],
-                    elapsed=round(elapsed, 3), completed=completed(task))
+        row = dict(id=task["id"], number=task["number"], kind=task["kind"], phase=phase,
+                   edit_id=task["edit_id"],
+                   cancel_mode=mode, saving_only=task["saving_only"], total=task["total"],
+                   current=task["current"], step=task["step"], steps=task["steps"],
+                   width=task["width"], height=task["height"],
+                   elapsed=round(elapsed, 3), completed=completed(task))
+        # Both the live stream and a reconnect get the same single-image clock
+        # and sampler position. Batch counts remain authoritative for receipts.
+        if mode == "remaining" and not task["finished"]:
+            step, steps = task.get("image_sample", (0, 0))
+            row["image_progress"] = dict(step=step, steps=steps,
+                                         elapsed=round(elapsed - task.get("image_offset", 0), 3))
+        return row
 
     def active():
         # Allow a fresh page without sessionStorage to reattach. No prompt

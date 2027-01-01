@@ -50,6 +50,8 @@ const studioQueue=(()=>{
   const sorter=bindQueueOrder(list,move,renderWaiting);
   const selection=bindQueueSelection(list,ids=>cancelMany(ids,null));
   let moving=false, revision=0, cancellingMany=false;
+  const modeOf=job=>stopping.get(job.id) || job.cancel_mode;
+  let image=null;
   let pushed=false, streamVersion=-1, buffered=null, queueMode="running", suspended=false;
 
   function persist() {
@@ -127,10 +129,10 @@ const studioQueue=(()=>{
       if (!pushed || frame.revision!==streamVersion) throw Error("需要刷新队列");
       const job=frame.item, rows=buffered?.items || live;
       if (!job || rows[0]?.id!==job.id) return;
-      const wasPending=rows[0].phase==="pending";
+      const previous=rows[0];
       rows[0]=job;
       if (buffered) return;
-      if (wasPending!==(job.phase==="pending")) render();
+      if ((previous.phase==="pending")!==(job.phase==="pending") || modeOf(previous)!==modeOf(job)) render();
       else renderProgress(job);
       if (!job.external && job.completed>(refs.get(job.id)?.delivered ?? 0)) poll();
       return;
@@ -202,10 +204,11 @@ const studioQueue=(()=>{
       return;
     }
     readMissing();
-    const ids=offset+":"+cancellingMany+":"+live.map(t=>t.edit_id || t.id).join(",");
+    const single=!!offset && modeOf(live[0])==="remaining";
+    const ids=offset+":"+single+":"+cancellingMany+":"+live.map(t=>t.edit_id || t.id).join(",");
     if (ids===waitingKey) return;
     waitingKey=ids;
-    const views=queuePrompts.rows(live,promptOf), waiting=live.slice(offset);
+    const views=queuePrompts.rows(live,promptOf,single), waiting=live.slice(offset);
     const current=byId("queueCurrent");
     current.parentElement.hidden=!offset;
     current.replaceChildren(...views.splice(0,offset));
@@ -294,6 +297,7 @@ const studioQueue=(()=>{
     placeStop();
     updateActionLabels();
     if (!job) {
+      image=null;
       sorter.cancel();
       clearInterval(clockTimer);
       clockTimer=null;
@@ -302,7 +306,7 @@ const studioQueue=(()=>{
       renderWaiting();
       return;
     }
-    const mode=stopping.get(job.id) || job.cancel_mode;
+    const mode=modeOf(job);
     const waiting=live.length-Number(!!currentJob());
     const busy=cancellingMany || moving || !!stopping.size || job.phase==="unconfirmed";
     stop.disabled=busy || (!waiting && mode==="all");
@@ -313,18 +317,37 @@ const studioQueue=(()=>{
     renderWaiting();
   }
   function renderProgress(job) {
-    const mode=stopping.get(job.id) || job.cancel_mode;
-    const count=job.total>1 ? " "+Math.min(job.total,job.current || job.completed+1)+"/"+job.total : "";
+    const mode=modeOf(job), single=mode==="remaining";
+    const count=!single && job.total>1 ? " "+Math.min(job.total,job.current || job.completed+1)+"/"+job.total : "";
     const paused=queueMode==="paused" || queueMode==="restart";
     const phase=queueMode==="storage_error" ? "队列存储异常" : job.phase==="unconfirmed" ? "待确认" :
       paused && job.phase==="pending" ? "队列已暂停" :
       taskIO.phase(job,mode)+count+(paused ? " · 完成后暂停" : "");
     byId("queuePhase").textContent=failures ? "重连中" : phase;
     remaining.hidden=job.saving_only || !!mode || job.completed>=job.total-1 || job.phase==="unconfirmed";
+    // Keep the original batch for result delivery. "Stop after this image" follows
+    // only this sampler, even during the POST and when reattaching mid-decode.
+    const completed=job.completed || 0;
+    const sample=single ? job.image_progress : null;
+    // A final receipt may increment completed before the head leaves the queue.
+    if (!image || image.id!==job.id || (image.completed!==completed && (!single || job.steps || sample?.steps))) {
+      image={id:job.id,completed,offset:completed ? job.elapsed : 0,fraction:0};
+    }
     const sampling=job.phase==="running" && job.steps>0;
-    progress.hidden=!sampling && job.total===1;
-    progress.value=Math.min(1,((job.completed || 0)+(sampling ? Math.min(job.step/job.steps,1) : 0))/job.total);
-    started=performance.now()-1000*job.elapsed;
+    // Older servers also used step/steps for pre-submission, before a frame starts.
+    const submitting=job.kind==="generate" && job.steps===job.total && (job.current ?? 0)<=completed;
+    if (sample) {
+      if (sample.steps>0) image.fraction=sample.step/sample.steps;
+    } else if (sampling || (single && job.phase==="cancelling" && !submitting && job.steps>0)) {
+      image.fraction=job.step/job.steps;
+    }
+    progress.hidden=!single && !sampling && job.total===1;
+    const label=single ? "当前图片进度" : "当前批次进度";
+    if (progress.getAttribute("aria-label")!==label) progress.setAttribute("aria-label",label);
+    const fraction=Math.min(1,image.fraction);
+    progress.value=single ? fraction : Math.min(1,(completed+(sampling ? fraction : 0))/job.total);
+    const elapsed=single ? (sample?.elapsed ?? job.elapsed-image.offset) : job.elapsed;
+    started=performance.now()-1000*elapsed;
     tick();
     if (job.phase==="pending" || job.phase==="unconfirmed") {
       clearInterval(clockTimer);

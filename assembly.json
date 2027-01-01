@@ -35,7 +35,7 @@
       "base": "prompt.txt"
     },
     "PromptStudio/static/index.html": {
-      "sha256": "3049ba7b1e199f576a04179b9a311b1d0f1bd979195149d11d75a6b7a2d36303",
+      "sha256": "ae399bfb28d6b5f0bacb7a6d63f969e2c1a5f385013725f3c64f3633ab8bd3e0",
       "lines": "static/index.html",
       "file": "changes/PromptStudio/static/index.html.part"
     },
@@ -44,7 +44,7 @@
       "file": "src/PromptStudio/static/anima.svg"
     },
     "PromptStudio/static/workbench.css": {
-      "sha256": "8f63d2701dc85fe2916dedf4ecea443be153570462b827389eb67f3083bad120",
+      "sha256": "954e00af87c40e8a309f546c56816a9e2a0327f4e3c63dc9a468ac611d259707",
       "file": "src/PromptStudio/static/workbench.css"
     },
     "PromptStudio/static/loras.css": {
@@ -177,7 +177,7 @@
       "file": "changes/PromptStudio/anima_studio/tags.py.part"
     },
     "PromptStudio/anima_studio/tasks.py": {
-      "sha256": "054f367a06db6386d3d746a5e777e5a279e3c9e49cac1a2b354b2dc71f9753e3",
+      "sha256": "12a060963f4535573857bdac43417cd3d9dc0ae543bbb13ca49f40326b6f8a3c",
       "file": "src/PromptStudio/anima_studio/tasks.py"
     },
     "PromptStudio/anima_studio/tools_library.py": {
@@ -198,7 +198,7 @@
       "file": "src/PromptStudio/static/all-materials.js"
     },
     "PromptStudio/static/app.js": {
-      "sha256": "429b12d3aa58d7f3c5eb5868c8fe2fb35fc3a6dd76f4922de68d3a2885b6e4e7",
+      "sha256": "f56ef32276d07c4d5df122c9fee2fe6b10b20db4f2c1ecb63df088e042630f4b",
       "lines": "static/app.js",
       "file": "changes/PromptStudio/static/app.js.part"
     },
@@ -232,7 +232,7 @@
       "file": "src/PromptStudio/static/expressions.js"
     },
     "PromptStudio/static/gallery.js": {
-      "sha256": "8e70d7a15e10ad551f918e27befecff8451cb324389e6c834910aa80a2cd1672",
+      "sha256": "e6a31084b704624dc6732eaaba91823d206546f84ae7eb6726d9663ef44d2336",
       "lines": "static/app.js",
       "file": "changes/PromptStudio/static/gallery.js.part"
     },
@@ -247,7 +247,7 @@
       "file": "changes/PromptStudio/static/local.js.part"
     },
     "PromptStudio/static/loras.js": {
-      "sha256": "26582e8e1538e507fe0b1c054659394d2f75ce4d3abf5716ad1f669d901f66f5",
+      "sha256": "81617faa1ef22c6083c831c6479f51cb317a40b0afc05255d5d6a7f96c6c8555",
       "file": "src/PromptStudio/static/loras.js"
     },
     "PromptStudio/static/mixer.js": {
@@ -424,11 +424,11 @@
       "file": "src/PromptStudio/static/fflate-zip.js"
     },
     "PromptStudio/static/generation-queue.js": {
-      "sha256": "5e28989d422742a72d1fee49fd608848742f3c898c61dcbed600e11e7a9b4cc3",
+      "sha256": "e5ab16db806ff115106695a2febb5bff348c7aab4a9d79c85a8330ebfc9f920f",
       "file": "src/PromptStudio/static/generation-queue.js"
     },
     "PromptStudio/static/outfit-picker.js": {
-      "sha256": "c86b7f7999f408be39e965f8e6b9bf63062e40deaf2b985721796db46966a003",
+      "sha256": "79ff884175e0dc5bd0756b00bb7dc09aa0ff8dde09c3ba4e58f6bd8cbcee604a",
       "file": "src/PromptStudio/static/outfit-picker.js"
     },
     "PromptStudio/static/outfit.js": {
@@ -436,7 +436,7 @@
       "file": "src/PromptStudio/static/outfit.js"
     },
     "PromptStudio/static/queue-editor.js": {
-      "sha256": "f7993570aff108d4d41a015c40bebfa73a88f2d54aaa906ea65a4207d3c0781e",
+      "sha256": "b93703147e0e344137ae262920731edd3b3c38279867013e4f44d04f3e9296c9",
       "file": "src/PromptStudio/static/queue-editor.js"
     },
     "PromptStudio/static/queue-order.js": {
@@ -444,7 +444,7 @@
       "file": "src/PromptStudio/static/queue-order.js"
     },
     "PromptStudio/static/queue-prompts.js": {
-      "sha256": "fb7767236690a9a2a51318345450ba4c63a8b46b4fbb20246e75c0898f702adc",
+      "sha256": "fcb8b5b4ae90f3f807bbdf73cd353d9aa5e68477bb3f61a93e58903e9db2016c",
       "file": "src/PromptStudio/static/queue-prompts.js"
     },
     "PromptStudio/static/result-feed.js": {
@@ -470,7 +470,7 @@
   },
   "tests": {
     "Scripts/test_generation_tasks.py": {
-      "sha256": "dda442b29a0c9763c1d93b34bbc488c543d52e977e9180c4e559106c475ca11f",
+      "sha256": "2c46ebeb2521e4f3feae1189c38c2ff45ae890c7959b5d009f50ff4df1e58611",
       "file": "src/Scripts/test_generation_tasks.py"
     },
     "Scripts/test_gallery.py": {

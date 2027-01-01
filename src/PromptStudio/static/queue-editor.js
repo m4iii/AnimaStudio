@@ -562,7 +562,8 @@ const queueEditor=(()=>{
     save.hidden=!editable;
     save.disabled=true;
     done.textContent=editable ? "确认" : "关闭";
-    done.title=editable ? "保存并关闭" : "关闭";
+    done.setAttribute("aria-keyshortcuts",editable ? "Control+Enter" : "Escape");
+    done.setAttribute("aria-description",editable ? "保存并关闭" : "关闭");
   }
   function changed() {
     if (!session?.form || !session.editable || session.saving) return;
@@ -591,6 +592,7 @@ const queueEditor=(()=>{
     if (!changes || !Object.keys(changes).length) return dialog.close();
     updateConfirmation(changes);
     confirm.showModal();
+    if (commitButton.hidden) cancel.focus();
   }
   function freeze(reason) {
     if (!session?.form) return;
