@@ -1,7 +1,14 @@
 function configureGeneration(data) {
+  window.studioResults?.start(data.result_feed);
   generationRules.configure(data.generation_limits);
   state.taskTracking = Boolean(data.task_tracking);
   state.taskCancellation = Boolean(data.task_cancellation);
+  state.taskQueue = Boolean(data.task_queue && state.taskTracking);
+  state.taskQueueEvents = Boolean(data.task_queue_events && state.taskQueue);
+  state.taskQueuePrompts = Boolean(data.task_queue_prompts);
+  state.taskQueuePreviewEdit = Boolean(data.task_queue_preview_edit);
+  state.taskQueueMove = Boolean(data.task_queue_move);
+  state.taskQueueCancelMany = Boolean(data.task_queue_cancel_many);
   state.manualLimit = state.taskTracking ? Number(data.manual_count_limit || 1) : 1;
   els.manualCount.max = String(state.manualLimit);
   updateActionLabels();
@@ -78,8 +85,11 @@ function applyGenerationSettings(settings) {
 // The preview, manual editor and random planner all use the same workflow
 // and negative override. Omitting the override preserves the workflow default.
 function promptOptions() {
+  const negative = outfitPanel.active
+    ? outfitPanel.negative(byId("randomActions").hidden ? state.promptSource : randomMixer.sourceText())
+    : negativeInput.value;
   return {
-    ...(negativeInput.dataset.custom==="true" ? {negative_prompt:negativeInput.value} : {}),
+    ...(negativeInput.dataset.custom==="true" || negative!==negativeInput.value ? {negative_prompt:negative} : {}),
     workflow_id:currentWorkflowId(),
   };
 }
@@ -113,7 +123,7 @@ async function manualRequest(count,settings) {
 @@ANIMA_BASE 1040 1041
     syncTooltipWords();
 @@ANIMA_BASE 1041 1044
-    setBusy("generate", true, submitToComfy ? "生成中" : "保存中");
+    if (!state.taskQueue) setBusy("generate", true, submitToComfy ? "生成中" : "保存中");
   }
 
   const payload = {
@@ -146,7 +156,15 @@ function receiveGeneration(kind,result,request,total,position,accept) {
   const label=random ? "随机生成" : "手动生成";
   const run=workRecord(result,request || {});
   if (!random) accept?.(run);
+  if (run.saved?.reused) {
+    // A cached work may be new to this tab. appendResult deduplicates by gallery ID.
+    if (run.studio_seq) appendResult(run,label);
+    window.studioResults?.received(run);
+    announce("已复用图库中的相同图片");
+    return run;
+  }
   appendResult(run,random || total>1 ? label+" · "+(result.index || position) : label);
+  window.studioResults?.received(run);
   if (!result.error) workChanges.emit("saved");
   return run;
 }
@@ -160,19 +178,24 @@ function releaseGeneration(button) {
 function runGenerate() { return runGeneration("generate"); }
 function runRandom() { return runGeneration("random"); }
 
-async function runGeneration(kind) {
+async function runGeneration(kind,requestId) {
   const random=kind==="random";
   const button=random ? els.runRandomBtn : els.generateBtn;
-  if (button.disabled) return;
+  if (button.disabled || state.submitting) {
+    if (requestId) throw Error("当前操作尚未完成，请稍后再提交");
+    return;
+  }
   const field=random ? els.batchCountInput : els.manualCount;
   const count=random ? Number(field.value) : manualRunCount();
   if (!Number.isSafeInteger(count) || count<1 || (!random && count>state.manualLimit)) {
+    if (requestId) throw Error("生成张数无效");
     announce(random ? "生成张数请填写正整数" : "生成张数请填写 1 到 "+state.manualLimit+" 的整数");
     field.focus();
     return;
   }
   const submit=random ? els.randomSubmitComfyInput.checked : els.submitComfyInput.checked;
   const action=submit ? "生成中" : "保存中";
+  const queue=state.taskTracking && state.taskQueue;
   let tracking=false;
   try {
     if (!random) updatePromptFromState();
@@ -180,12 +203,16 @@ async function runGeneration(kind) {
     // or yielding to another UI event.
     const settings={...generationInputs(),...localControls.payload()};
     const options=promptOptions();
-    setBusy(kind,true,!random && els.useLlmInput.checked ? "准备中" : action);
+    if (queue) {
+      state.submitting=kind;
+      updateActionLabels();
+    } else setBusy(kind,true,!random && els.useLlmInput.checked ? "准备中" : action);
     const {payload,accept}=random
       ? {payload:{count,use_llm:els.randomUseLlmInput.checked,submit_to_comfyui:submit,
           ...settings,...randomMixer.take(options)}}
       : await manualRequest(count,{...settings,...options});
 
+    if (queue) return await studioQueue.add(kind,payload,accept,requestId);
     if (state.taskTracking && (submit || (random && state.taskCancellation))) {
       const task=studioTasks.run(kind,payload,accept);
       tracking=true;
@@ -207,9 +234,10 @@ async function runGeneration(kind) {
       last.comfyui.submitted ? "生成完成"+timingLabel(last.comfyui.timing) : "已保存工作流，未提交到 ComfyUI";
     setBusy(kind,false,done,"done");
   } catch (error) {
-    appendResult({error:error.message},random ? "随机生成失败" : "生成失败");
-    setBusy(kind,false,error.message,"error");
+    reportGenerationIssue(kind,error.message);
+    if (requestId) throw error;
   } finally {
+    if (queue) state.submitting=null;
     if (!tracking) releaseGeneration(button);
   }
 }
@@ -219,21 +247,44 @@ function clockLabel(seconds) {
   return (seconds>=3600 ? pad(seconds/3600)+":" : "")+pad(seconds/60%60)+":"+pad(seconds%60);
 }
 const runClocks = new Map();
+// One transient status for both modes. A missing replay is not a failed render.
+let latestIssue=null, noticeStatus, noticeTimer;
+function reportGenerationIssue(kind,detail,{number,expired=false}={}) {
+  const title=expired ? "任务记录已过期，请查看图库" : (number ? "任务 #"+number+" " : "")+"生成失败";
+  latestIssue={time:new Date().toISOString(),level:expired ? "info" : "error",message:title,
+    details:{error:expired ? "无法再查询原任务，请在生成图库核对结果。未重复提交。" : detail || "生成失败"}};
+  setBusy(kind,false,title,expired ? "expired" : "error");
+}
+function clearGenerationNotice(replacing=null) {
+  clearTimeout(noticeTimer);
+  if (noticeStatus && noticeStatus!==replacing) {
+    noticeStatus.replaceChildren();
+    noticeStatus.className="generation-status hidden";
+  }
+  noticeStatus=null;
+}
 function setBusy(kind, busy, message, tone = "", elapsed, detail = "") {
-@@ANIMA_BASE 1103 1105
+  const status = kind === "random" ? els.randomStatus : els.generationStatus;
+  // Keep identical replay notices stable, including for screen readers.
+  clearGenerationNotice(status);
+  const button = kind === "random" ? els.runRandomBtn : els.generateBtn;
+  const transient=!busy && ["error","expired","cancelled"].includes(tone);
   const clock=runClocks.get(kind);
   if (clock && Number.isFinite(elapsed)) clock.started=performance.now()-elapsed*1000;
   if (!busy && clock) {
     clearInterval(clock.timer);
     runClocks.delete(kind);
-    if (kind==="random" || tone==="error" || !message.includes("秒")) {
+    if (!transient && (kind==="random" || !message.includes("秒"))) {
       message+=" · 总用时 "+((performance.now()-clock.started)/1000).toFixed(2)+" 秒";
     }
   }
   const line = busy ? detail : message;
   if (status.textContent!==line || status.firstElementChild) status.textContent=line;
   status.className = `generation-status ${line ? tone : "hidden"}`.trim();
-  if (!busy && els.resultsArea.firstElementChild) {
+  if (transient) {
+    noticeStatus=status;
+    noticeTimer=setTimeout(clearGenerationNotice,5000);
+  } else if (!busy && els.resultsArea.firstElementChild) {
     const jump=document.createElement("button");
     jump.type="button";
     jump.className="result-jump";
@@ -269,6 +320,13 @@ function generationButtonText(count) {
 }
 
 function updateActionLabels() {
+  const busy=state.taskQueue && studioQueue.busy();
+  if (state.taskQueue && state.taskTracking) {
+    els.generateBtn.disabled=els.runRandomBtn.disabled=!!state.submitting;
+    for (const [kind,button] of [["generate",els.generateBtn],["random",els.runRandomBtn]]) {
+      if (state.submitting===kind) button.querySelector("span").textContent="提交中";
+    }
+  }
   const count = manualRunCount();
   byId("manualCount").hidden = !els.submitComfyInput.checked || !(state.manualLimit>1);
   els.manualCount.disabled = els.generateBtn.disabled;
@@ -280,21 +338,13 @@ function updateActionLabels() {
   byId("moreImages").disabled=els.runRandomBtn.disabled || images>=Number.MAX_SAFE_INTEGER;
   byId("fixedRepeatHint").hidden = !(count>1);
   if (!els.generateBtn.disabled) els.generateBtn.querySelector("span").textContent =
-    els.submitComfyInput.checked ? generationButtonText(count) : "保存工作流";
+    busy ? (els.submitComfyInput.checked ? "加入队列" : "排队保存") :
+      els.submitComfyInput.checked ? generationButtonText(count) : "保存工作流";
   if (!els.runRandomBtn.disabled) els.runRandomBtn.querySelector("span").textContent =
-    els.randomSubmitComfyInput.checked ? generationButtonText(images) : "批量保存工作流";
+    busy ? (els.randomSubmitComfyInput.checked ? "加入队列" : "排队保存") :
+      els.randomSubmitComfyInput.checked ? generationButtonText(images) : "批量保存工作流";
 }
-for (const field of [els.manualCount,els.batchCountInput]) {
-  const [less,more]=field.closest(".count-stepper").querySelectorAll("button");
-  for (const [button,delta] of [[less,-1],[more,1]]) {
-    button.onclick=()=>{
-      const max=Number(field.max) || Number.MAX_SAFE_INTEGER;
-      field.value=String(Math.min(max,Math.max(1,(Math.trunc(field.value) || 0)+delta)));
-      updateActionLabels();
-    };
-  }
-  field.addEventListener("input",updateActionLabels);
-}
+for (const field of [els.manualCount,els.batchCountInput]) bindCountStepper(field,updateActionLabels);
 els.submitComfyInput.onchange = els.randomSubmitComfyInput.onchange = updateActionLabels;
 updateActionLabels();
 
@@ -326,8 +376,9 @@ const studioTasks = (() => {
     stop.setAttribute("aria-label",stopLabel);
     stop.title=batch && !job.saving_only ? "取消整批，保留已完成的图片" : stopLabel;
     remaining.className="stop-remaining";
-    remaining.textContent="本张后停止";
-    remaining.title="仅保留正在生成的这一张，取消本批其余排队项";
+    remaining.innerHTML=studioIcon("stop");
+    remaining.title="本张后停止，取消本批剩余图片";
+    remaining.setAttribute("aria-label",remaining.title);
     trigger.after(stop);
     if (batch && !job.saving_only) status.after(remaining);
     let mode=null, requesting=false, closed=false;
@@ -344,10 +395,7 @@ const studioTasks = (() => {
       requesting=true;
       update(job);
       try {
-        const result=await api(path(id)+"/cancel",{
-          method:"POST",body:JSON.stringify({mode:scope}),keepalive:true,
-          signal:window.AbortSignal?.timeout?.(10000)
-        });
+        const result=await taskIO.cancel(id,scope);
         if (closed) return;
         update(result);
         if (mode) setBusy(kind,true,mode==="all" ? "取消中" : "等待本张完成","",undefined,status.textContent);
@@ -378,16 +426,8 @@ const studioTasks = (() => {
       try { window.sessionStorage.setItem(key(kind),JSON.stringify(ref)); }
       catch { announce("浏览器存储不可用，刷新后将从 Studio 查询运行中的任务"); }
       if (payload) {
-        const body = JSON.stringify({...payload,kind});
-        // One POST. A lost acknowledgement is resolved by querying the same ID.
-        const accepted = await studioRequest(path(ref.id), {
-          method:"POST", headers:{"Content-Type":"application/json"}, body,
-          keepalive:body.length<15000, signal:window.AbortSignal?.timeout?.(12000)
-        }).catch(()=>null);
-        if (accepted && !accepted.ok && accepted.status < 500) {
-          finished=true;
-          throw Error((await accepted.json()).error || "提交失败");
-        }
+        try { await taskIO.submit(ref.id,kind,payload); }
+        catch (err) { finished=true; throw err; }
       }
       for (;;) {
         let job;
@@ -397,13 +437,13 @@ const studioTasks = (() => {
           });
           if (response.status===404 && (age()>6 || failures>=5)) {
             finished=true;
-            throw Error("原任务已失效，请查看图库。未重复提交。");
+            reportGenerationIssue(kind,null,{expired:true,number:ref.number});
+            return;
           }
           if (!response.ok) throw Error("连接中断");
           job=await response.json();
           failures=0;
         } catch(err) {
-          if (finished) throw err;
           setBusy(kind,true,"重连中");
           await wait(Math.min(4000,1000*++failures));
           continue;
@@ -411,8 +451,7 @@ const studioTasks = (() => {
         const terminal=["done","error","cancelled"].includes(job.phase);
         if (!terminal && !controls && "cancel_mode" in job) controls=stopControls(kind,ref.id,job);
         const mode=controls?.sync(job);
-        const phase=mode==="all" ? "取消中" : mode==="remaining" ? "等待本张完成" :
-          job.saving_only ? "保存中" : ({preparing:"准备中",submitting:"提交中",queued:"排队中",running:"生成中",waiting:"等待返回"})[job.phase];
+        const phase=taskIO.phase(job,mode);
         const amount=random ? els.batchCountInput : els.manualCount;
         if (!payload && !ref.watching && job.total>0 && amount.value!==String(job.total)) {
           amount.value=String(job.total);
@@ -430,21 +469,23 @@ const studioTasks = (() => {
         }
         if (terminal) {
           finished=true;
-          if (job.phase==="error") throw Error((job.total>1 ? "已完成 "+delivered+" / "+job.total+unit+" · " : "")+(job.error || "生成失败"));
-          if (job.phase==="cancelled") {
-            const label=job.cancel_mode==="remaining" ? "已停止后续任务" : job.total>1 ? "已取消整批" : "任务已取消";
-            setBusy(kind,false,label+(job.total>1 ? " · 已保留 "+delivered+" / "+job.total+unit : ""));
+          if (job.phase==="error") {
+            reportGenerationIssue(kind,job.error,{number:job.number});
             return;
           }
-          const done = job.saving_only ? "已保存 "+delivered+unit : random || job.total>1 ?
-            (random ? "随机生成完成，共 " : "生成完成，共 ")+delivered+unit : "生成完成"+timingLabel(job.results.at(-1)?.comfyui?.timing);
+          if (job.phase==="cancelled") {
+            const label=job.cancel_mode==="remaining" ? "已停止后续任务" : job.total>1 ? "已取消整批" : "任务已取消";
+            setBusy(kind,false,label+(job.total>1 ? " · 已保留 "+delivered+" / "+job.total+unit : ""),"cancelled");
+            return;
+          }
+          const done=taskIO.done(kind,job,delivered);
           setBusy(kind,false,done,"done");
           return;
         }
         await wait(mode==="all" ? 200 : 1000);
       }
     } catch(err) {
-      setBusy(kind,false,err.message,"error");
+      reportGenerationIssue(kind,err.message);
     } finally {
       controls?.close();
       if (finished && read(kind)?.id===ref.id) {
@@ -462,6 +503,17 @@ const studioTasks = (() => {
   }
 
   function resume(running=[]) {
+    if (state.taskQueue) {
+      const previous=["generate","random"].flatMap(kind=>{
+        const ref=read(kind);
+        return ref ? [{...ref,kind}] : [];
+      });
+      studioQueue.resume(running,previous);
+      for (const ref of previous) {
+        try { window.sessionStorage.removeItem(key(ref.kind)); } catch {}
+      }
+      return;
+    }
     // Prefer this tab's ID. If it never got one (legacy page or missing
     // storage), follow the newest in-flight Studio job of the same kind.
     const entries=["generate","random"].map(kind=>{
@@ -481,6 +533,7 @@ const studioTasks = (() => {
     if (!state.taskTracking || !["generate","random"].includes(kind) || !/^[a-f0-9]{32}$/.test(id)) {
       throw Error("无法跟踪此任务");
     }
+    if (state.taskQueue) return studioQueue.watch(kind,id,elapsed);
     const own = read(kind);
     if (own && own.id!==id || active.has(kind) && !own) throw Error("此页面正在跟踪其他任务");
     setMode(kind==="random" ? "random" : "selected");
@@ -489,7 +542,14 @@ const studioTasks = (() => {
 
   return {run,resume,watch};
 })();
-@@ANIMA_BASE 1114 1122
+@@ANIMA_BASE 1114 1117
+  // Client-side errors and expired references may have no server log entry.
+  if (latestIssue && !data.items.some(item=>item.details?.error===latestIssue.details.error)) {
+    data.items.unshift(latestIssue);
+  }
+  els.logItems.innerHTML = "";
+  if (window.studioResults?.scope) window.studioResults.monitor(els.logItems);
+@@ANIMA_BASE 1118 1122
       <strong>${escapeHtml((item.message==="ComfyUI generation finished." ? "生成完成" : item.message)+timingLabel(item.details?.timing))}</strong>
       <pre>${escapeHtml(formatDateTime(item.time) + "\n" + JSON.stringify(item.details || {}, null, 2))}</pre>
 @@ANIMA_BASE 1124 1130

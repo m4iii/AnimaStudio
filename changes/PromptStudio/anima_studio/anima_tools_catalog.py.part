@@ -31,6 +31,8 @@ ARTIST_ASSET_BASE = "https://raw.githubusercontent.com/nregret/AnimaTags-DB/1c4b
 @@ANIMA_BASE 95 102
         "keywords": clean_list([official_tags, "character", copyright_name] + [o["name"] for o in outfits]),
         **({"outfits": outfits} if outfits else {}),
-@@ANIMA_BASE 103 140
+        "tooltip_tags": tooltip_tags,
+@@ANIMA_BASE 104 139
+        "tooltip_tags": tooltip_tags,
         "image": clean_text(row.get("preview")).replace("https://cdn.jsdelivr.net/gh/", "https://fastly.jsdelivr.net/gh/"),
 @@ANIMA_BASE 141 238

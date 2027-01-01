@@ -13,8 +13,9 @@ from .artist_library import ArtistLibrary
 @@ANIMA_BASE 10 15
 from .prompting import _conflict_key, _fields
 from .mix_actions import action_index
-from .pose_groups import ORDER as POSE_ORDER, pose_category
+from .pose_groups import BROWSE_SECTIONS, ORDER as POSE_ORDER, pose_category
 from .prompt_labels import build_labels
+from .related_terms import related_terms
 from .sidebar import BROWSE_GROUPS, Sidebar
 
 
@@ -52,6 +53,7 @@ EXACT_FILTER_TERMS = {
         # Cache only order and matched tag references, never UI payloads or file status.
         self._ordered = lru_cache(maxsize=8)(self._order)
         self._default_order = {}
+        self._browse_sections = {}
         self._sidebars = {}
         self._scope_mask = lru_cache(maxsize=8)(self._base_mask)
         self.search_index = {}
@@ -72,9 +74,15 @@ EXACT_FILTER_TERMS = {
             # Classify the prompt that a click actually inserts. Related tags
             # on the hover panel are independent of the card's prompt.
             self._single_ids = []
+            self._card_positions = {}
+            group_sizes = Counter()
             for tag in self.tags:
                 if tag["type"] == "artist":
                     continue
+                # Same per-group positions as browse_index(), before single
+                # cards are removed from the deduplicated overview.
+                self._card_positions[tag["id"]] = group_sizes[tag["type"]]
+                group_sizes[tag["type"]] += 1
                 fields = (part for _, part in _fields(tag["raw"]) if part.strip())
                 if next(fields, None) and next(fields, None) is None:
                     self._single_ids.append(tag["id"])
@@ -86,8 +94,11 @@ EXACT_FILTER_TERMS = {
             self.character_names = {}
             self.moves = {}
             self.prompt_labels = build_labels({},[])
+            self._related_terms = {}
 @@ANIMA_BASE 29 45
         tags = adapt_split_sources(sources)
+        # Use original action categories before reducing them for the sidebar.
+        self._related_terms = related_terms(tags)
         self.library = ArtistLibrary(data_dir.parent, tags)
         words = data_dir.parent / "catalog-zh.json"
         lexicon = json.loads(words.read_bytes()) if words.is_file() else {}
@@ -122,6 +133,8 @@ EXACT_FILTER_TERMS = {
                 fields["category"] = [pose_category(tag)]
                 keywords = [w for w in keywords if w not in tag["categories"]]
                 facets.extend(fields["category"])
+            if group == "clothing" and not fields.get("category"):
+                fields["category"] = ["Other outfits · 其他穿搭"]
             # Group filter values only. Never rewrite the source, card ID or prompt.
             text = self.group_text.get(group, self.facet_text)
             for f, values in fields.items():
@@ -164,6 +177,28 @@ EXACT_FILTER_TERMS = {
         self.prompt_labels = build_labels(terms,tags)
         self.gallery_terms = {normalize(word):label for word,label in terms.items() if label}
         self.tags = tags
+        # Assign one position per card while retaining every filter membership.
+        self._browse_sections = {}
+        for group in ("character", "clothing", "scene", "action"):
+            field = "series" if group == "character" else "category"
+            if group == "action":
+                order = {key: (i, title) for i, (title, _, keys) in enumerate(BROWSE_SECTIONS)
+                         for key in keys}
+            else:
+                fields = self.facets(group, field)["facets"]
+                values = fields[0]["values"] if fields else []
+                # Hundreds of series would overlap on a single scrubber.
+                # Keep common series as stops and all series in the sidebar.
+                if group == "character":
+                    values = sorted(values, key=lambda v: -v["count"])[:12]
+                order = {v["value"]: (i, v["label"].split(" · ")[-1].split(" (")[0])
+                         for i, v in enumerate(values)}
+            for tag in self._group_items(group):
+                keys = tag_filter_values(tag, field)
+                other = (len(order), "未分类")
+                if group == "character":
+                    other = (len(order), "其他作品") if keys else (len(order)+1, "未标注作品")
+                self._browse_sections[tag["id"]] = next((order[k] for k in keys if k in order), other)
         # The default order does not depend on likes, stars or a search.
         # Build it once, independently of the cache of recent filtered views.
         for group in GROUPS:
@@ -187,10 +222,10 @@ EXACT_FILTER_TERMS = {
             self._scope_mask.cache_clear()
             return result
 
-    def localize_gallery(self, runs):
+    def localize_gallery(self, runs, tag_options=None):
         # Only annotate the transient API payload. Old metadata, revisions and
         # final prompt strings remain byte-for-byte identical on disk.
-        if not runs:
+        if not runs and not tag_options:
             return
         # Keep the private glossary out of the regular catalog and search index.
         # Older saves may contain only English text, even with source_group=r18.
@@ -206,9 +241,15 @@ EXACT_FILTER_TERMS = {
             key = normalize(word)
             return self.prompt_labels.get(_conflict_key(word)) or self.gallery_terms.get(key) or glossary.get(key)
 
+        for option in tag_options or ():
+            if not option["zh"]:
+                option["zh"] = term_label(option["value"]) or ""
+
         for run in runs:
             labels = {}
-            tags = run.get("metadata",{}).get("tags", [])
+            metadata = run.get("metadata") or {}
+            tags = metadata.get("tags") or run.get("tags") or []
+            tags = [tag for tag in tags if isinstance(tag, dict)]
             for tag in tags:
                 raw = str(tag.get("raw") or tag.get("name") or "")
                 private = tag.get("source_group") == "r18" or str(tag.get("id","")).startswith("r18-")
@@ -223,7 +264,14 @@ EXACT_FILTER_TERMS = {
                 for word,zh in (tag.get("tooltip_zh") or {}).items():
                     if zh and word in raw:
                         labels.setdefault(word,zh)
-            texts = [*run.get("selected_tags",[]),*(tag.get("raw","") for tag in tags)]
+            # Older records and edited/queued prompts can contain fields which
+            # aren't represented by any original selection.
+            selected = run.get("selected_tags") or metadata.get("selected_tags") or []
+            if isinstance(selected, str):
+                selected = [selected]
+            texts = [run.get("final_prompt") or metadata.get("final_prompt") or "",
+                     *(s.get("raw","") if isinstance(s, dict) else s for s in selected),
+                     *(tag.get("raw","") for tag in tags)]
             for raw in texts:
                 for _, part in _fields(str(raw)):
                     word = part.strip()
@@ -246,6 +294,7 @@ EXACT_FILTER_TERMS = {
             return value + match.group()[len(token):] if value else match.group()
         return re.sub(r"(?<![\w@])@[^,，\r\n]+", replace, prompt)
 @@ANIMA_BASE 48 60
+            "pose_directory": BROWSE_SECTIONS,
             "library": self.library_summary(),
 @@ANIMA_BASE 60 62
     def _sidebar(self, group):
@@ -306,7 +355,8 @@ EXACT_FILTER_TERMS = {
                 scope[category]["traits"].update(traits)
         return scope
 
-    def query(self, group="all", q="", page=1, page_size=30, source="all", image="all", sort=None, filters=None, seed=None, liked_ids=None, grid_slots=None, sidebar=False):
+    def query(self, group="all", q="", page=1, page_size=30, source="all", image="all", sort=None, filters=None, seed=None, liked_ids=None, grid_slots=None, sidebar=False, card_order=False,
+              cards_only=False):
 @@ANIMA_BASE 68 72
         fallback = default_sort(group)
         sort = (sort or ("relevance" if q else fallback)).lower()
@@ -322,7 +372,16 @@ EXACT_FILTER_TERMS = {
             items, counts = self._ordered(group, q, sort, tuple(filters or ()),
                                           str(seed or "") if sort == "random" else "",
                                           frozenset(liked_ids or ()) if sort.startswith("favorite-") else None)
+            if cards_only:
+                # Search exposes single-field cards through the shared term view.
+                # Filter before pagination so page boundaries and atlas slots agree.
+                singles = set(self._single_ids)
+                items = [item for item in items if item["id"] not in singles]
+                counts = Counter(item["type"] for item in items)
+                counts["all"] = len(items)
             scope = self._action_scope(q) if group == "action" and page == 1 and not sidebar else None
+            sections = self._browse_sections
+            card_positions = self._card_positions
             sidebar_counts = None
             if sidebar and page == 1 and group in BROWSE_GROUPS:
                 def base(others):
@@ -339,7 +398,21 @@ EXACT_FILTER_TERMS = {
             payload["sidebar_counts"] = sidebar_counts
         if scope is not None:
             payload["action_scope"] = scope
-        if grid_slots and page == 1:
+        if (grid_slots is not None and page == 1 and sort == "catalog"
+                and group in ("character", "clothing", "scene", "action")
+                and ("series" if group == "character" else "category") not in parse_filter_params(filters)):
+            # Recompute offsets against this exact filtered sequence, once per view.
+            markers = []
+            for index, tag in enumerate(items):
+                title = sections[tag["id"]][1]
+                if not markers or markers[-1]["title"] != title:
+                    markers.append({"start": index, "title": title})
+            payload["markers"] = markers
+        if card_order and page == 1 and group in ("character", "clothing", "scene", "action"):
+            # Mixed collections page by ID. Send only compact offsets in
+            # the local card index, in the native filter/sort order.
+            payload["card_order"] = [card_positions[tag["id"]] for tag in items]
+        elif grid_slots and page == 1:
             # One compact position map for this exact result, never on page turns.
             payload["positions"] = [grid_slots.get(tag["id"], 0) for tag in items]
         return payload
@@ -362,6 +435,8 @@ EXACT_FILTER_TERMS = {
             items = [tag for tag in items if self._matches_filters(tag, parsed_filters, group)]
         # Rank the whole filtered set before slicing. A user-selected order
         # takes priority over search relevance, even for the default field.
+        if sort == "relevance" and group in ("character", "clothing", "scene", "action"):
+            fallback = "works-desc" if group == "character" else "id-desc"
         items = self._sort(items, fallback if sort == "relevance" else sort,
                            group=group, seed=seed, liked_ids=liked_ids)
         if q and sort == "relevance" and not criteria[1]:
@@ -402,6 +477,7 @@ EXACT_FILTER_TERMS = {
             result = {"groups": groups, "labels": list(labels), "favorites": favorites}
             if not include_artists:
                 result["single_ids"] = self._single_ids
+                result["related_terms"] = self._related_terms
             return result
 @@ANIMA_BASE 93 95
         lookup = self._cards
@@ -474,9 +550,14 @@ EXACT_FILTER_TERMS = {
                 # Accept the original category keys from an already-open page
                 # or a saved API request without listing them as extra choices.
                 values.update(key for key in tag.get("categories", ()) if key not in POSE_ORDER)
-@@ANIMA_BASE 155 174
+@@ANIMA_BASE 155 167
+    def _sort(self, items, sort, group="all", seed=None, liked_ids=None):
+@@ANIMA_BASE 169 174
             return str(tag.get("name") or "").casefold(), tag.get("id", "")
 @@ANIMA_BASE 178 182
+        if sort == "catalog" and group in ("character", "clothing", "scene", "action"):
+            recent = self._sort(items, "works-desc" if group == "character" else "id-desc", group)
+            return sorted(recent, key=lambda tag: self._browse_sections[tag["id"]])
         descending = sort.endswith("-desc")
         sign = -1 if descending else 1
 @@ANIMA_BASE 187 191

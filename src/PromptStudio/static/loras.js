@@ -34,7 +34,6 @@ window.animaLoras = (() => {
   const seenPhotos = new Set();
   const revealedPhotos = new Set();
   const photoPolicy = "点击查看样图，已缓存的图片从本机读取。";
-  let resourceId=0;
   let view="find", catalog=[], jobs=[], found=[], current=null;
   let query=null, cursor="", count=12, generation=0, artistSequence=0, timer, polling=false;
   let source="本地索引", message="";
@@ -65,16 +64,17 @@ window.animaLoras = (() => {
     else if (current) artistStatus.textContent=text;
     else announce(text);
   }
-  function copy(label,text) {
-    const b=button(label,async () => {
-      try {
-        await writeClipboard(text);
-        b.textContent="已复制";
-        setTimeout(()=>b.textContent=label,1600);
-      } catch { tell("复制失败，请选中文字后按 Ctrl+C。"); }
-    });
-    b.title=text;
-    return b;
+  async function copyResource(text,label) {
+    try { await writeClipboard(text); tell("已复制"+label); }
+    catch { tell("复制失败，请手动复制："+text); }
+  }
+  function bindResourceCopy(control,text,label) {
+    if (!text) return;
+    control.title+=" · 右键复制"+label+"\n"+text;
+    control.oncontextmenu=event=>{
+      event.preventDefault();
+      return copyResource(text,label);
+    };
   }
   function group(items) {
     const models=new Map();
@@ -261,13 +261,17 @@ window.animaLoras = (() => {
     authDialog.close();
     tell("已将 Civitai 密钥保存到本机。");
   };
-  async function run(item,authorization) {
+  async function run(item,authorization,remote=false) {
+    if (remote && (busy.has(item.key) || jobs.some(j=>j.key===item.key && active(j)))) throw Error("该文件已在下载");
     if (busy.has(item.key) || jobs.some(j=>j.key===item.key && active(j))) return;
     busy.add(item.key);
     updateButtons();
     try {
       const file=installed.get(item.key);
-      if (file) await enable(file);
+      if (file) {
+        await enable(file);
+        return {filename:file,installed:true};
+      }
       else {
         if (authorization===undefined) {
           const needsKey=jobs.some(j=>j.key===item.key && restricted(j));
@@ -278,11 +282,14 @@ window.animaLoras = (() => {
               requestAuth(item);
               rememberKey.checked=false;
               showAuthError(e.message);
-              return;
+              return {needs_authorization:true};
             }
           }
           if (saved) authorization={useSaved:true};
-          else if (needsKey) return requestAuth(item);
+          else if (needsKey) {
+            requestAuth(item);
+            return {needs_authorization:true};
+          }
         }
         const job=authorization ? await hubRequest("/jobs/authorized",{key:item.key,...authorization}) :
           await hubRequest("/jobs",{key:item.key});
@@ -291,8 +298,9 @@ window.animaLoras = (() => {
         if (view==="jobs" && dialog.open) draw();
         tell("已提交直连下载，可在「下载任务」查看进度或取消。");
         poll();
+        return {job_id:job.id};
       }
-    } catch(e) { tell(e.message); }
+    } catch(e) { if (remote) throw e; tell(e.message); }
     finally { busy.delete(item.key); updateButtons(); }
   }
 
@@ -416,7 +424,8 @@ window.animaLoras = (() => {
     if (words.length) {
       const trigger=button("",null,"lora-tool lora-copy");
       trigger.setAttribute("aria-label","复制触发词");
-      trigger.title="复制触发词 · "+words.join(", ");
+      const names=typeof promptWordLabel==="function" ? words.map(word=>promptWordLabel(word).name) : words;
+      trigger.title="复制触发词 · "+names.join(", ");
       trigger.innerHTML=studioIcon("copy");
       trigger.onclick=async ()=>{
         try {
@@ -424,61 +433,41 @@ window.animaLoras = (() => {
           tell("触发词已复制");
           trigger.innerHTML=studioIcon("check");
           setTimeout(()=>trigger.innerHTML=studioIcon("copy"),1500);
-        } catch { tell("复制失败，请从下载地址面板中选择触发词。"); }
+        } catch { tell("复制失败，请手动复制："+words.join(", ")); }
       };
       actions.append(trigger);
     }
     text.append(actions);
     box.append(thumbnail(item,detail),text);
     const filename=installed.get(item.key), local=localDetails.get(filename);
-    const panels=[];
-    function resource(label,icon,cls="") {
-      const panel=el("section","lora-links "+cls);
-      panel.hidden=true;
-      panel.id="loraResource"+(++resourceId);
-      const toggle=button("",()=>show(panel.hidden ? panel : null),"lora-tool");
-      toggle.title=label;
-      toggle.setAttribute("aria-label",label);
-      toggle.setAttribute("aria-expanded","false");
-      toggle.setAttribute("aria-controls",panel.id);
-      toggle.innerHTML=studioIcon(icon);
-      function show(active) {
-        for (const other of panels) {
-          other.panel.hidden=other.panel!==active;
-          other.toggle.setAttribute("aria-expanded",String(!other.panel.hidden));
-        }
-      }
-      panel.append(el("h4","",label));
-      panels.push({panel,toggle});
-      actions.append(toggle);
-      box.append(panel);
-      return panel;
-    }
-    if (local?.path) {
-      const location=resource("本地位置","folder","lora-location");
-      const row=el("div","lora-actions");
-      const reveal=button("在文件夹中显示",async ()=>{
+    if (filename) {
+      const reveal=button("",async ()=>{
         if (reveal.disabled) return;
         reveal.disabled=true;
         try { await hubRequest("/reveal",{filename}); }
         catch(e) { tell(e.message); }
         finally { reveal.disabled=false; }
-      });
-      row.append(copy("复制路径",local.path),reveal);
-      location.append(el("code","",local.path),row);
+      },"lora-tool lora-reveal");
+      reveal.innerHTML=studioIcon("folder");
+      reveal.setAttribute("aria-label","在文件夹中显示 "+filename);
+      reveal.title="在文件夹中显示";
+      bindResourceCopy(reveal,local?.path,"路径");
+      actions.append(reveal);
     }
-    if (item.download) {
-      const links=resource("下载地址","link");
-      links.append(el("code","",item.download));
-      const row=el("div","lora-actions");
-      row.append(copy("复制地址",item.download));
-      const page=el("a","","Civitai 原页 ↗");
-      page.href=item.page;
-      page.rel="noopener noreferrer";
-      page.target="_blank";
-      row.append(page);
-      links.append(row);
-      if (words.length) links.append(el("p","","触发词  "+words.join(", ")));
+    if (item.page || item.download) {
+      // Open the selected version's page. Never navigate to the model download endpoint.
+      const link=item.page ? el("a","lora-tool lora-link") :
+        button("",()=>copyResource(item.download,"下载地址"),"lora-tool lora-link");
+      link.innerHTML=studioIcon("link");
+      link.title=item.page ? "打开 Civitai 原页" : "复制下载地址";
+      if (item.page) {
+        link.href=item.page;
+        link.target="_blank";
+        link.rel="noopener noreferrer";
+        bindResourceCopy(link,item.download,"下载地址");
+      }
+      link.setAttribute("aria-label",link.title.split("\n")[0]+" · "+item.name);
+      actions.append(link);
     }
     return box;
   }
@@ -496,7 +485,7 @@ window.animaLoras = (() => {
     }
     return rows;
   }
-  async function dismiss(ids,failedOnly,control) {
+  async function dismiss(ids,failedOnly,control,remote=false) {
     if (!ids.length || control.disabled) return;
     control.disabled=true;
     try {
@@ -506,7 +495,8 @@ window.animaLoras = (() => {
       if (view==="jobs") draw();
       updateButtons();
       tell("已移除 "+result.removed+" 条记录，保留本地文件。");
-    } catch(e) { tell(e.message); }
+      return {removed:result.removed};
+    } catch(e) { if (remote) throw e; tell(e.message); }
     finally { control.disabled=false; }
   }
   clearFailed.onclick=()=>dismiss(jobs.filter(j=>j.status==="failed").map(j=>j.id),true,clearFailed);
@@ -961,5 +951,73 @@ window.animaLoras = (() => {
     if (dialog.open && view==="local") draw();
     else updateButtons();
   });
-  return {artist,closeArtist,openLocal,openWorks};
+  const summary=({key,name,version,creator,installed,words,size,downloads})=>({key,name,version,creator,installed,words,size,downloads});
+  async function readLocal(args,page) {
+    const {scope="catalog",q=""}=args;
+    const matches=name=>!q || filterKey(name).includes(filterKey(q));
+    if (scope==="jobs") {
+      const data=await hubRequest("/jobs");
+      return page(data.items.filter(item=>matches(item.name || item.key || "")),args,
+        ({id,key,status,downloaded,total,filename,name})=>({id,key,status,downloaded,total,filename,name}));
+    }
+    if (scope==="installed") {
+      return page((await loraInventory.read(true)).filter(matches),args,filename=>({filename}));
+    }
+    const data=await hubRequest("/catalog");
+    const rows=scope==="works" ? workIndex.select(data.items,q) :
+      data.items.filter(item=>matches([item.name,item.version,item.creator,...(item.words || [])].join(" ")));
+    return page(rows,args,summary);
+  }
+  const online=new Map();
+  async function operate({action,job_id,key,filename,q,scope="any",sort="downloads",cursor=""},{current}) {
+    if (action==="enable") {
+      if (!filename) throw Error("缺少 LoRA 文件名");
+      await enable(filename);
+      return {filename};
+    }
+    if (action==="manage_key") {
+      if (!dialog.open) openHub("local");
+      await manageKey.onclick();
+      return {dialog:authDialog.open};
+    }
+    if (action==="reveal") {
+      if (!filename || !(await loraInventory.read()).includes(filename)) throw Error("未知本地文件");
+      current();
+      await hubRequest("/reveal",{filename});
+      return {filename};
+    }
+    if (action==="search_online") {
+      if (!q?.trim()) throw Error("请提供检索词");
+      const data=await hubRequest("/search",{q,scope,sort,cursor,refresh:false});
+      if (!cursor) online.clear();
+      for (const item of data.items) online.set(item.key,item);
+      while (online.size>200) online.delete(online.keys().next().value);
+      return {items:data.items.map(summary),cursor:data.cursor || ""};
+    }
+    if (action==="download" || action==="import") {
+      const item=online.get(key) || (await hubRequest("/catalog")).items.find(item=>item.key===key);
+      if (!key || !item) throw Error("请从 LoRA 目录选择版本");
+      current();
+      if (action==="import") {
+        chooseFile(item);
+        return {requires_file_picker:true};
+      }
+      remember([item]);
+      return run(item,undefined,true);
+    }
+    const list=(await hubRequest("/jobs")).items;
+    current();
+    if (action==="clear_failed") {
+      const ids=list.filter(j=>j.status==="failed").map(j=>j.id);
+      return ids.length ? dismiss(ids,true,{},true) : {removed:0};
+    }
+    if (!job_id || !list.some(j=>j.id===job_id)) throw Error("未找到下载任务");
+    if (action==="dismiss") return dismiss([job_id],false,{},true);
+    if (action!=="cancel") throw Error("未知下载操作");
+    await hubRequest("/jobs/"+encodeURIComponent(job_id)+"/cancel",{});
+    auto.delete(job_id);
+    poll();
+    return {job_id};
+  }
+  return {artist,closeArtist,openLocal,openWorks,openHub,readLocal,operate};
 })();

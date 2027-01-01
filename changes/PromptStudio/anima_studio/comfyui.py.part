@@ -5,6 +5,7 @@ from uuid import uuid4
 @@ANIMA_BASE 2 4
 
 from .tasks import TaskCancelled, TaskProgress
+from .performance import NodeTimes
 
 
 def generation_timing(history, elapsed=None):
@@ -57,6 +58,7 @@ def generation_timing(history, elapsed=None):
         if control:
             # Record even an acknowledgement that raced a cancellation request.
             control.prompt_ids.add(prompt_id)
+            control.node_times[prompt_id] = NodeTimes(workflow)
         self.log.info("ComfyUI prompt submitted.", prompt_id=prompt_id)
         return prompt_id, payload["client_id"], started
 
@@ -73,6 +75,7 @@ def generation_timing(history, elapsed=None):
         finally:
             if control:
                 control.prompt_ids.discard(prompt_id)
+                observed = control.node_times.pop(prompt_id, None)
         if history.get("status", {}).get("status_str") == "error":
             for kind, details in reversed(history["status"].get("messages", [])):
                 if kind == "execution_interrupted" and control and control.mode:
@@ -88,6 +91,16 @@ def generation_timing(history, elapsed=None):
                 raise TaskCancelled()
             raise RuntimeError(f"ComfyUI 没有返回图片：{prompt_id}")
         timing = generation_timing(history, time.monotonic()-started)
+        if control and observed and observed.times:
+            timing["stages_s"] = observed.times
+        if control and observed:
+            cached=[n for event,d in history.get("status",{}).get("messages",[])
+                    if event=="execution_cached" and isinstance(d,dict) for n in (d.get("nodes") or [])]
+            if any(observed.nodes.get(str(n))=="sampling" for n in cached):
+                timing["cached_sampler"]=True
+        if control and control.adaptive:
+            timing["dispatch_window"] = control.window
+            timing["hardware_before"] = control.last_sample
         self.log.info("ComfyUI generation finished.", prompt_id=prompt_id, image_count=len(images), timing=timing)
         return {"submitted": True, "prompt_id": prompt_id, "images": images, "timing": timing}
 
@@ -171,6 +184,15 @@ def generation_timing(history, elapsed=None):
                         info = event.get("data") or {}
                         if info.get("prompt_id") != prompt_id:
                             continue
+                        if control and event.get("type")=="executing" and "node" in info:
+                            observed=control.node_times.get(prompt_id)
+                            if observed:
+                                observed.enter(info["node"],time.monotonic())
+                        # ComfyUI sends the null-node event after task_done has
+                        # written history. Wake this ticket immediately, but let
+                        # the normal history lookup validate the actual result.
+                        if event.get("type") == "executing" and "node" in info and info["node"] is None:
+                            break
                         if event.get("type") == "progress":
                             report("running", info["value"], info["max"])
                         elif event.get("type") in ("execution_start", "executing"):

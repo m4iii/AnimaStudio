@@ -49,7 +49,93 @@ function checkedLoras(items,available=null) {
     if (available && !available.includes(name)) throw Error("本机缺少或不兼容的 LoRA · "+name);
     seen.add(name);
     return {name,enabled,strength_model};
-@@ANIMA_BASE 192 195
+  });
+}
+
+// The creation panel and a queued task have separate state and persistence.
+// Their control behaviour, numeric bounds and buttons must stay identical.
+function bindSeedFields(seed,lock,dice,notify) {
+  function setSeed(value) {
+    seed.value=value;
+    lock.checked=true;
+    notify();
+  }
+  function roll() {
+    const random=crypto.getRandomValues(new BigUint64Array(1))[0] & 0x7fffffffffffffffn;
+    setSeed(String(random));
+  }
+  lock.onchange=()=>{
+    if (lock.checked && !seed.value.trim()) return roll();
+    notify();
+  };
+  seed.oninput=()=>{
+    lock.checked=Boolean(seed.value.trim());
+    notify();
+  };
+  dice.onclick=roll;
+  return setSeed;
+}
+
+function bindCountStepper(field,notify) {
+  const [less,more]=field.closest(".count-stepper").querySelectorAll("button");
+  for (const [button,delta] of [[less,-1],[more,1]]) {
+    button.onclick=()=>{
+      const max=Number(field.max) || Number.MAX_SAFE_INTEGER;
+      field.value=String(Math.min(max,Math.max(1,(Math.trunc(field.value) || 0)+delta)));
+      notify();
+    };
+  }
+  field.addEventListener("input",notify);
+}
+
+const loraLabel=name=>name.replace(/\.safetensors$/i,"");
+function loraControlRow(item,notify,remove) {
+  const row=document.createElement("div");
+  row.className="lora-row";
+  const toggle=document.createElement("input");
+  toggle.type="checkbox";
+  toggle.checked=item.enabled!==false;
+  toggle.disabled=!remove;
+  toggle.setAttribute("aria-label","启用 "+item.name);
+  const title=document.createElement("span");
+  title.className="lora-title";
+  title.textContent=loraLabel(item.name);
+  title.title=item.name;
+  const weight=document.createElement("input");
+  weight.type="number"; weight.min=String(-generationRules.weightMax); weight.max=String(generationRules.weightMax); weight.step="0.05";
+  weight.setAttribute("aria-label",item.name+" 权重");
+  weight.title="模型权重";
+  weight.value=String(item.strength_model ?? 1);
+  weight.readOnly=!remove;
+  const sync=()=>{
+    weight.disabled=!toggle.checked;
+    row.classList.toggle("inactive",!toggle.checked);
+  };
+  weight.oninput=()=>{
+    if (weight.value.trim() && Number.isFinite(Number(weight.value))) {
+      item.strength_model=Number(weight.value);
+      notify(false);
+    }
+  };
+  weight.onblur=()=>{ if (!weight.value) weight.value=String(item.strength_model ?? 1); };
+  toggle.onchange=()=>{
+    item.enabled=toggle.checked;
+    sync();
+    notify(true);
+  };
+  sync();
+  row.append(toggle,title,weight);
+  if (remove) {
+    const drop=document.createElement("button");
+    drop.type="button";
+    drop.className="icon"; drop.innerHTML=studioIcon("close");
+    drop.title="移除"; drop.setAttribute("aria-label","移除 "+item.name);
+    drop.onclick=remove;
+    row.append(drop);
+  }
+  return row;
+}
+
 const localControls = (() => {
   const get = id => document.getElementById(id);
   const seed = get("seedValue"), lock = get("lockSeed"), list = get("loraRows");
@@ -69,65 +155,16 @@ const localControls = (() => {
     studioDraft.schedule();
     if (notify) changes.emit();
   }
-  function roll() {
-    const random = crypto.getRandomValues(new BigUint64Array(1))[0] & 0x7fffffffffffffffn;
-    setSeed(String(random));
-  }
-  function setSeed(value) {
-    seed.value = value;
-    lock.checked = true;
-    persist(false);
-  }
-  lock.onchange = () => {
-    if (lock.checked && !seed.value.trim()) return roll();
-    persist(false);
-  };
-  seed.oninput = () => {
-    lock.checked = Boolean(seed.value.trim());
-    persist(false);
-  };
-  get("rollSeed").onclick = roll;
-  const display = name => name.replace(/\.safetensors$/i, "");
+  const setSeed=bindSeedFields(seed,lock,get("rollSeed"),()=>persist(false));
   function render() {
     const files=loraInventory.names;
     list.replaceChildren();
     for (const item of stack) {
-      const row=document.createElement("div");
-      row.className="lora-row";
-      const toggle=document.createElement("input");
-      toggle.type="checkbox";
-      toggle.checked=item.enabled;
-      toggle.setAttribute("aria-label","启用 "+item.name);
-      const title=document.createElement("span");
-      title.className="lora-title";
-      title.textContent=display(item.name);
-      title.title=item.name;
-      const weight=document.createElement("input");
-      weight.type="number"; weight.min=String(-generationRules.weightMax); weight.max=String(generationRules.weightMax); weight.step="0.05";
-      weight.setAttribute("aria-label",item.name+" 权重");
-      weight.title="模型权重";
-      weight.value=String(item.strength_model);
-      weight.oninput=()=>{
-        if (weight.value !== "" && Number.isFinite(weight.valueAsNumber)) {
-          item.strength_model=weight.valueAsNumber;
-          persist(false);
-        }
-      };
-      weight.onblur=()=>{ if (!weight.value) weight.value=String(item.strength_model); };
-      const remove=document.createElement("button");
-      remove.className="icon"; remove.innerHTML=studioIcon("close");
-      remove.title="移除"; remove.setAttribute("aria-label","移除 "+item.name);
-      remove.onclick=()=>{stack=stack.filter(x=>x!==item); persist(); render();};
-      toggle.onchange=()=>{
-        item.enabled=toggle.checked;
-        weight.disabled=!item.enabled;
-        row.classList.toggle("inactive",!item.enabled);
+      list.append(loraControlRow(item,persist,()=>{
+        stack=stack.filter(x=>x!==item);
         persist();
-      };
-      weight.disabled=!item.enabled;
-      row.classList.toggle("inactive",!item.enabled);
-      row.append(toggle,title,weight,remove);
-      list.append(row);
+        render();
+      }));
     }
     const free=files.filter(name=>!stack.some(x=>x.name===name));
     const option=(text,value)=>{
@@ -136,7 +173,7 @@ const localControls = (() => {
       el.value=value;
       return el;
     };
-    choice.replaceChildren(...free.map(name=>option(display(name),name)));
+    choice.replaceChildren(...free.map(name=>option(loraLabel(name),name)));
     choice.disabled=get("addLora").disabled=!free.length;
     if (!free.length) choice.append(option(files.length?"全部已添加":"暂无兼容 LoRA",""));
     note.textContent=stack.some(x=>x.enabled && x.name.includes("turbo-lora"))
@@ -216,14 +253,6 @@ const localControls = (() => {
         throw Error("请输入 0 至 "+generationRules.seedMax+" 之间的整数 Seed。");
       if(mode==="custom" && !loraInventory.ready) throw Error("请等待本地 LoRA 列表加载完成。");
       return {seed:lock.checked ? value : null,loras:mode==="custom" ? checkedLoras(stack,loraInventory.names) : []};
-    },
-    addSeedButton(parent,workflow) {
-      if(!generationRules.validSeed(workflow?.seed)) return;
-      const button=document.createElement("button");
-      button.type="button";button.className="small-button seed-copy";
-      button.textContent="复用 Seed · "+workflow.seed;
-      button.onclick=()=>{setSeed(String(workflow.seed));button.textContent="已固定 · "+workflow.seed;};
-      parent.append(button);
     }
   };
 })();

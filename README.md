@@ -120,7 +120,7 @@ py -3.12 -m pip download --only-binary=:all: --dest .\wheels -r .\src\PromptStud
 
 [![深色主题下的 LoRA 管理器。已安装列表以卡片展示样图、作者、版本、文件大小和加载按钮](docs/images/loras.png)](docs/images/loras.png)
 
-在「已安装」查看本地兼容文件。点封面放大，点「加载」把它加入创作面板，再按需开关和调整权重。卡片右下角依次提供复制触发词、查看本地位置和查看下载地址，有对应信息才会显示。
+在「已安装」查看本地兼容文件。点封面放大，点「加载」把它加入创作面板，再按需开关和调整权重。单击文件夹图标可在资源管理器中选中该文件，右键单击可复制完整路径。单击链条图标可在新标签页打开对应版本的 Civitai 原页，右键单击可复制下载地址。
 
 <details>
 <summary><strong>配置多 LoRA、Turbo 和 Civitai 下载</strong></summary>

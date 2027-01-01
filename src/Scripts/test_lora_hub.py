@@ -286,7 +286,7 @@ def test_manager(tmp):
             shot.write_bytes(b"invalid")
             assert client.get(info["preview"]).status_code==404
             assert client.get("/api/loras/local-preview/invalid").status_code==404
-            with patch("anima_studio.lora_hub.subprocess.Popen") as launch:
+            with patch.object(controls.subprocess,"Popen") as launch:
                 path="/api/loras/reveal"
                 assert client.post(path,headers={**headers,"Origin":"https://example.org"},json=dict(filename=name)).status_code==403
                 for badname in ["../file.safetensors",str(library/name),"no.txt",None,{}]:

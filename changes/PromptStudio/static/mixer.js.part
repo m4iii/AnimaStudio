@@ -83,32 +83,37 @@ const randomMixer = (() => {
     copy.disabled = true;
     mixTags.replaceChildren();
     test.querySelector("span").textContent = "试搭一组";
+    r18Library.syncSafeStatus();
+  }
+
+  // Keep the saved profile intact while an explicit exclusion masks a part.
+  function available(id,list=parts[id]) {
+    return id==="clothing" ? list.filter(part=>!outfitPanel.excludes(part)) : list;
   }
 
   function value(id) {
-    return enabled.has(id) && !rows[id].toggle.hidden ? amounts[id] : 0;
+    if (!enabled.has(id) || rows[id].toggle.hidden) return 0;
+    return order[id] ? available(id).length : amounts[id];
   }
 
   function base(fixedIds=state.fixed) {
     const selected = [...state.selected.values()];
     const fixed = selected.filter(tag=>fixedIds.has(tag.id));
-    const prefix = r18Library.randomPrefix(fixed);
     // Strip only words contributed exclusively by unchecked cards. If a fixed
     // card or the prefix supplies the same word it must stay in the prompt.
     const keep = new Set([els.rawPrefixInput.value,els.extraDirectionInput.value,...tagPromptValues(fixed)]
       .flatMap(promptParts).map(promptWordKey));
     const drop = new Set(tagPromptValues(selected.filter(tag=>!fixedIds.has(tag.id)))
       .flatMap(promptParts).map(promptWordKey));
-    let text = filterPrompt(state.promptSource || "",key=>!drop.has(key) || keep.has(key));
-    if (prefix!==els.rawPrefixInput.value) {
-      const original = promptParts(els.rawPrefixInput.value).map(promptWordKey).filter(Boolean);
-      const fields = promptFields(text);
-      if (original.every((word,i)=>word===promptWordKey(fields[i]?.part))) {
-        const tail = fields.slice(original.length).map(f=>f.part.trim()).filter(Boolean);
-        text = [...promptParts(prefix).map(t=>t.trim()).filter(Boolean),...tail].join(", ");
-      }
-    }
-    return {text,fixed,prefix};
+    const text = filterPrompt(state.promptSource || "",key=>!drop.has(key) || keep.has(key));
+    const extra = els.randomExtraInput.value;
+    const hide = r18Library.masksSafe(fixed, sourceText({text,extra}));
+    const effective = value=>hide ? filterPrompt(value,key=>conflictKey(key)!=="safe") : value;
+    return {text:effective(text),fixed,extra:effective(extra)};
+  }
+
+  function sourceText({text,extra}=base()) {
+    return [text,extra].filter(Boolean).join(", ");
   }
 
   function fitWear(text,preferences=wear,extra=els.randomExtraInput.value) {
@@ -127,7 +132,8 @@ const randomMixer = (() => {
     const off = barefoot || words.some(k=>/^(no shoes|shoeless|without shoes|no footwear)$/.test(k));
     const socks = words.find(k=>!/^no /.test(k) && /(^| )(thighhighs?|stockings|socks|pantyhose|tights|kneehighs|leggings|legwear)$/.test(k));
     const shoes = words.some(k=>!/^no |^without /.test(k) && /(^| )(shoes|boots|footwear|sandals|heels|loafers|sneakers|slippers|flats|mary janes|pumps|geta|flip-flops)$/.test(k));
-    const locked = {legs:bare || !!socks, feet:off || shoes};
+    const locked = {legs:bare || !!socks || outfitPanel.excludes("legs"),
+      feet:off || shoes || outfitPanel.excludes("feet")};
     const outfit = {...preferences};
     if (locked.legs) outfit.legs = "auto";
     if (locked.feet) outfit.feet = "auto";
@@ -143,13 +149,14 @@ const randomMixer = (() => {
       const fixed = !!locked[key];
       select.disabled = fixed || (key!=="style" && none);
       for (const option of select.querySelectorAll("option")) {
-        if (option.value==="auto") option.textContent = fixed ? "已固定" : "随机";
+        if (option.value==="auto") option.textContent = outfitPanel.excludes(key) ? "已排除" : fixed ? "已固定" : "随机";
         option.disabled = key==="feet" ? option.value==="barefoot" && hasSocks :
           key==="legs" && without && ["white","black","short"].includes(option.value);
       }
       if (select.value!==outfit[key]) select.value=outfit[key];
     }
     byId("wearHint").textContent = none ? "仅用于明确成年的原创插画，与现有衣物、角色或安全标签冲突时跳过。" :
+      outfitPanel.excludes("legs") || outfitPanel.excludes("feet") ? "已排除的部位不会随机添加。可在分类搭配中改回「不指定」。" :
       locked.legs || locked.feet ? "已固定的部位沿用原词。光脚不穿鞋袜，不穿鞋可保留腿袜。" :
       hasSocks ? "不穿鞋可保留腿袜。要选光脚，请先将腿袜改为随机。" :
       without ? "光脚不穿鞋袜。要搭配腿袜，请先将鞋履改为不穿鞋。" :
@@ -166,7 +173,7 @@ const randomMixer = (() => {
     const {outfit,locked}=fitWear(base().text);
     const counts=Object.fromEntries(Object.keys(rows).map(id=>[id,value(id)]));
     return {profile:mode,limit,enabled:Object.keys(rows).filter(id=>counts[id]),counts,
-      clothing_parts:counts.clothing ? [...parts.clothing] : [],
+      clothing_parts:counts.clothing ? available("clothing") : [],
       action_parts:counts.action ? [...parts.action] : [],outfit,
       locked:Object.keys(locked).filter(id=>locked[id]),expanded,
       open:Object.keys(order).filter(id=>rows[id].open)};
@@ -238,17 +245,17 @@ const randomMixer = (() => {
   }
 
   function request(options=promptOptions()) {
-    const {text,fixed,prefix} = base();
+    const {text,fixed,extra} = base();
     const payload = {
       base_prompt:text, base_tags:fixed,
-      raw_prefix:prefix, extra_direction:els.extraDirectionInput.value,
-      random_extra:els.randomExtraInput.value, random_limit:limit,
+      raw_prefix:els.rawPrefixInput.value, extra_direction:els.extraDirectionInput.value,
+      random_extra:extra, random_limit:limit,
       random_filters:randomFiltersPayload(), random_queries:randomQueriesPayload(),
       ...options,
     };
     for (const id of Object.keys(rows)) {
       payload[id+"_count"] = value(id);
-      if (order[id]) payload[id+"_parts"] = value(id) ? [...parts[id]] : [];
+      if (order[id]) payload[id+"_parts"] = value(id) ? [...available(id)] : [];
       if (!value(id)) {
         delete payload.random_filters[id];
         delete payload.random_queries[id];
@@ -258,14 +265,30 @@ const randomMixer = (() => {
     return payload;
   }
 
+  let editing=0,dirty=false;
+  // Defer expensive exclusion checks and panel rendering until a compound edit
+  // has finished changing tags, exclusions, controls and pinned choices.
+  function transaction(edit) {
+    editing++;
+    try { return edit(); }
+    finally {
+      if (!--editing && dirty) {
+        dirty=false;
+        sync();
+      }
+    }
+  }
+
   function sync() {
+    if (editing) { dirty=true;return; }
     const blocked = negativeFilter();
-    const {text,fixed} = base();
+    const {text,fixed,extra} = base();
+    outfitPanel.sync(byId("randomActions").hidden ? state.promptSource : sourceText({text,extra}));
     byId("fixedCount").textContent = fixed.length+" / "+state.selected.size;
     byId("pinActions").hidden = !state.selected.size;
     byId("selectAllFixedBtn").disabled = fixed.length===state.selected.size;
     byId("clearFixedBtn").disabled = !fixed.length;
-    const used = [text,els.randomExtraInput.value].flatMap(promptParts)
+    const used = [text,extra].flatMap(promptParts)
       .map(promptWordKey).filter(word=>word && !blocked(word)).length;
     usage.textContent = "正向词条 "+used+" / "+limit;
     usage.title = "当前正向提示词和补充描述的已用项数，已应用负向排除";
@@ -282,14 +305,16 @@ const randomMixer = (() => {
       if (row.count) {
         if (document.activeElement!==row.count) row.count.value = String(n || amounts[id]);
         row.minus.disabled = n<=1;
-        row.plus.disabled = n>=row.max;
+        row.plus.disabled = n>=(order[id] ? available(id,order[id]).length : row.max);
       }
       if (row.fold) {
         row.details.hidden = !(n && row.open);
         row.fold.setAttribute("aria-expanded",String(!row.details.hidden));
       }
       for (const button of row.parts) {
-        button.setAttribute("aria-pressed",String(Boolean(n && parts[id].includes(button.dataset.part))));
+        button.disabled = id==="clothing" && outfitPanel.excludes(button.dataset.part);
+        button.title = button.disabled ? "已在分类搭配中排除" : "";
+        button.setAttribute("aria-pressed",String(Boolean(!button.disabled && n && parts[id].includes(button.dataset.part))));
       }
       if (!n) continue;
       summary.push(id==="clothing" ? (wear.style==="none" ? "不穿衣物" : n===6 ? "全身穿搭" : "服装 "+n+" 部位")
@@ -311,6 +336,7 @@ const randomMixer = (() => {
     els.randomFilterHint.textContent = hint.join("\n");
     els.randomFilterHint.hidden = !hint.length;
     if (previewKey && previewKey!==JSON.stringify(request())) clear();
+    else r18Library.syncSafeStatus();
   }
 
   function commit() {
@@ -339,16 +365,17 @@ const randomMixer = (() => {
   }
 
   function setCount(id,count) {
-    const n = Math.min(rows[id].max,Math.max(0,Math.trunc(count)||0));
+    const choices = order[id] && available(id,order[id]);
+    const n = Math.min(choices?.length ?? rows[id].max,Math.max(0,Math.trunc(count)||0));
     if (n===value(id)) return;
     mode = "custom";
     if (!n) enabled.delete(id);
     else if (order[id]) {
       if (!enabled.has(id) || id==="clothing" && wear.style==="none") {
         if (id==="clothing") resetWear();
-        adjustParts(id,order[id].slice(0,n));
+        adjustParts(id,choices.slice(0,n));
       } else {
-        const next = [...parts[id],...order[id].filter(k=>!parts[id].includes(k))];
+        const next = [...available(id),...choices.filter(k=>!parts[id].includes(k))];
         if (id==="clothing" && wear.feet==="barefoot" && next.includes("legs")) {
           next.splice(next.indexOf("legs"),1);
           next.push("legs");
@@ -416,7 +443,8 @@ const randomMixer = (() => {
     removed.add(index);
     chip.remove();
     const kept = previewFields.filter((_,i)=>!removed.has(i));
-    finalPrompt = kept.map(({separator,part},i)=>(i ? separator : "")+part).join("").trim();
+    finalPrompt = joinPromptFields(kept);
+    r18Library.syncSafeStatus();
     copy.disabled = !finalPrompt;
     if (!finalPrompt) {
       mixTags.textContent = "标签已清空，请换一组。";
@@ -431,29 +459,45 @@ const randomMixer = (() => {
     // Match the server's top-level fields. Preserve composite separators,
     // repeated words, grouped weights and the original escapes for copying.
     const chips = document.createDocumentFragment();
-    previewFields = [];
+    previewFields = visiblePromptFields(text);
     removed.clear();
-    let pendingSeparator = "";
-    for (const {part,separator} of promptFields(text)) {
+    for (const [index,{part}] of previewFields.entries()) {
       const raw = part.trim();
-      if (!raw) {
-        pendingSeparator += separator+part;
-        continue;
-      }
-      const index = previewFields.length;
-      previewFields.push({separator:pendingSeparator+separator,part});
-      pendingSeparator = "";
-      const label = raw.replace(/\\([()])/g,"$1");
-      const zh = wordZh(raw,labels);
-      const name = zh && zh!==label ? label+" · "+zh : label;
-      const chip = removableChip(name,zh,raw,"从试搭移除 "+name,event=>removeMixTag(index,chip,event));
+      const chip = promptWordChip(raw,labels,"从试搭移除 ",event=>removeMixTag(index,chip,event));
       chips.append(chip);
     }
     mixTags.replaceChildren(chips);
   }
 
-  async function tryMix() {
-    if (pending) return;
+  function trial() {
+    return originalPrompt ? {seed,previewKey,originalPrompt,canEdit,removed:[...removed]} : null;
+  }
+
+  function removeTrial(indices) {
+    const available=previewFields.map((_,i)=>i).filter(i=>!removed.has(i));
+    if (pending || !originalPrompt || !canEdit || new Set(indices).size!==indices.length ||
+        indices.some(i=>!Number.isInteger(i) || i<0 || i>=available.length)) throw Error("试搭或标签位置无效");
+    for (const i of [...indices].sort((a,b)=>b-a)) removeMixTag(available[i],mixTags.children[i],{detail:1});
+  }
+
+  function restoreTrial(value) {
+    clear();
+    if (!value || value.previewKey!==JSON.stringify(request())) return;
+    ({seed,previewKey,originalPrompt,canEdit}=value);
+    finalPrompt=originalPrompt;
+    renderMixTags(originalPrompt,{});
+    preview.hidden=copy.hidden=copy.disabled=false;
+    preview.classList.remove("problem");
+    test.querySelector("span").textContent="换一组";
+    if (value.removed.length) removeTrial(value.removed);
+    r18Library.syncSafeStatus();
+  }
+
+  async function tryMix(remote=false) {
+    if (pending) {
+      if (remote===true) throw Error("正在试搭，请稍候");
+      return;
+    }
     sync();
     const key = JSON.stringify(request());
     pending = test.disabled = copy.disabled = true;
@@ -469,6 +513,7 @@ const randomMixer = (() => {
       seed = result.plan.seed;
       previewKey = key;
       originalPrompt = finalPrompt = text;
+      r18Library.syncSafeStatus();
       canEdit = result.preview_edits===true;
       preview.classList.remove("problem");
       preview.hidden = copy.hidden = false;
@@ -484,11 +529,13 @@ const randomMixer = (() => {
       mixTags.append(message);
       copy.hidden = true;
       preview.hidden = false;
+      if (remote===true) throw error;
     } finally {
       preview.removeAttribute("aria-busy");
       pending = test.disabled = false;
       copy.disabled = !finalPrompt;
       test.querySelector("span").textContent = seed ? "换一组" : "试搭一组";
+      if (typeof studioWorkspace!=="undefined") studioWorkspace.schedule?.();
       // Reveal the mix above the sticky controls without moving the catalog.
       if (!preview.hidden && !byId("randomActions").hidden) {
         const editor = preview.closest(".editor-scroll");
@@ -508,6 +555,8 @@ const randomMixer = (() => {
     if (seed && previewKey===JSON.stringify(payload)) {
       if (!finalPrompt) throw Error("试搭标签已清空，请换一组");
       payload.random_plan_seed = seed;
+      // A submitted trial is the only random first frame known in advance.
+      if (state.taskQueue) payload.queue_preview = finalPrompt;
       if (removed.size) {
         if (!canEdit) throw Error("当前服务尚未支持试搭删词，请更新服务后重新试搭");
         payload.random_preview_edit = {original:originalPrompt,removed:[...removed]};
@@ -531,8 +580,11 @@ const randomMixer = (() => {
           for (const [key,entry] of Object.entries(rows)) if (!entry.toggle.hidden) enabled.add(key);
           expanded = true;
         }
-      } else if (enabled.has(id)) enabled.delete(id);
+      } else if (value(id)) enabled.delete(id);
       else {
+        if (id==="clothing" && !available(id).length) {
+          adjustParts(id,available(id,order[id]).slice(0,amounts[id]));
+        }
         enabled.add(id);
         expanded = true;
       }
@@ -555,8 +607,9 @@ const randomMixer = (() => {
       sync();
     };
     for (const button of row.parts) button.onclick = ()=>{
+      if (button.disabled) return;
       mode = "custom";
-      const current = new Set(value(id) ? parts[id] : []);
+      const current = new Set(value(id) ? available(id) : []);
       const key = button.dataset.part;
       if (current.has(key)) current.delete(key);
       else current.add(key);
@@ -588,7 +641,8 @@ const randomMixer = (() => {
     }
     return copyPromptText(finalPrompt,announce,"无法访问剪贴板，请允许此页面写入剪贴板后重试。");
   };
-  return {settings,restore,sync,clear,take,tryMix,describe,snapshot,prepare};
+  return {settings,restore,sync,transaction,clear,take,tryMix,trial,restoreTrial,removeTrial,describe,snapshot,prepare,sourceText,
+    get previewPrompt(){ return originalPrompt ? finalPrompt : null; }};
 })();
 
 function updateRandomFilterHint() {

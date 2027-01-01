@@ -15,74 +15,26 @@ const r18Library = (() => {
   let addedByButton = [];
   // Track only actions in this tab. A default negative or a normal catalog
   // tag can have the same spelling without being a selection in this list.
-  let suspended = null;
   const negativePicks = new Map();
-  const fromR18 = tag => tag.source_group === "r18";
-  const hasPicks = () => negativePicks.size > 0 || [...state.selected.values()].some(fromR18);
-  const isSafe = part => part.trim().toLowerCase() === "safe";
   const parts = text => text.split(",").map(s=>s.trim()).filter(Boolean);
 
-  function withoutSafe(text) {
-    const fields = text.split(",");
-    if (!fields.some(isSafe)) return text;
-    return fields.filter(s=>!isSafe(s)).join(",").trimStart();
-  }
-
-  function restoredPrefix(text) {
-    if (!suspended || text.split(",").some(isSafe)) return text;
-    if (text === suspended.masked) return suspended.original;
-    // Preserve edits made while safe was hidden. Keep an end marker at the
-    // end, or put an internal one back next to its original neighbors.
-    const old = parts(suspended.original);
-    const index = old.findIndex(isSafe);
-    const tags = parts(text);
-    const next = old.slice(index+1).find(word=>!isSafe(word));
-    const at = next && tags.includes(next) ? tags.indexOf(next) : next ? Math.min(index,tags.length) : tags.length;
-    tags.splice(at,0,old[index]);
-    return tags.join(", ") + (/,\s*$/.test(text) ? "," : "");
-  }
-
-  // A manually edited final prompt can be independent of the prefix field.
-  // Replace only a matching leading block, never a word in the user's body.
-  function replaceLeading(text, before, after) {
-    const head = parts(before);
-    const fields = text.split(",");
-    if (!head.every((word,i)=>fields[i]?.trim().toLowerCase()===word.toLowerCase())) return null;
-    const rest = fields.slice(head.length).join(",");
-    const prefix = parts(after).join(", ");
-    if (!prefix) return rest.trimStart();
-    return prefix + (rest.trim() ? (head.length ? ","+rest : ", "+rest) : "");
-  }
-
-  function alignPrefix() {
-    const before = els.rawPrefixInput.value;
-    const active = hasPicks();
-    const after = active ? withoutSafe(before) : restoredPrefix(before);
-    if (after === before) {
-      if (!active) suspended = null;
-      return false;
-    }
-    const final = state.promptSource;
-    const replaced = replaceLeading(final, before, after);
-    if (state.finalEdited && replaced !== null && (active || suspended.linked)) {
-      state.promptSource = replaced;
-    }
-    suspended = active ? {original:before, masked:after, linked:!state.finalEdited || replaced!==null} : null;
-    els.rawPrefixInput.value = after;
-    return true;
-  }
-
-  function randomPrefix(fixed) {
-    const text = els.rawPrefixInput.value;
-    return fixed.some(fromR18) ? withoutSafe(text) : restoredPrefix(text);
+  // Use the origin of effective positive picks, never a keyword or the current tab.
+  // Keep the editable prefix untouched, so deselection needs no restore operation.
+  function masksSafe(tags, text, blocked=negativeFilter()) {
+    const picks = tags.filter(tag=>tag.source_group==="r18" || String(tag.id || "").startsWith("r18-"));
+    if (!picks.length) return false;
+    const active = new Set(promptParts(text).map(part=>conflictKey(promptWordKey(part))));
+    return picks.some(tag=>{
+      const key=conflictKey(promptWordKey(tag.raw || tag.name));
+      return key && key!=="safe" && active.has(key) && !blocked(key);
+    });
   }
 
   function snapshot() {
-    return {suspended, negative:[...negativePicks], addedByButton:[...addedByButton]};
+    return {negative:[...negativePicks], addedByButton:[...addedByButton]};
   }
 
   function restore(snapshot) {
-    suspended = snapshot?.suspended || null;
     addedByButton = (snapshot?.addedByButton || []).filter(word=>maleTerms.has(word));
     negativePicks.clear();
     for (const [word,row] of snapshot?.negative || []) negativePicks.set(word,row);
@@ -270,6 +222,9 @@ const r18Library = (() => {
     applyNegative(next);
   }
 
+  const currentText=()=>byId("randomActions").hidden ? state.promptSource : randomMixer.sourceText();
+  const selection=row=>({id:id(row), type:"tag", source_group:"r18", name:row.en,
+    name_zh:row.zh, raw:row.en, tooltip_tags:[row.en]});
   function toggle(row) {
     if (isNegative(row)) {
       const before = negativeText();
@@ -280,24 +235,41 @@ const r18Library = (() => {
       applyNegative(next);
       byId("negativeEdit").open = true;
     } else {
-      const picked = matchingPromptWord(promptTokens(state.promptSource),promptWordKey(row.en));
-      if (picked || state.selected.has(id(row))) removePositiveWord(picked || row.en,{selectedId:id(row)});
-      else toggleTag({id:id(row), type:"tag", source_group:"r18", name:row.en,
-        name_zh:row.zh, raw:row.en, tooltip_tags:[row.en]});
+      const random=!byId("randomActions").hidden;
+      const picked = matchingPromptWord(promptTokens(currentText()),promptWordKey(row.en));
+      const previous=random && [...state.selected.values()].find(tag=>tag.type==="tag" &&
+        !state.fixed.has(tag.id) && promptWordKey(tag.raw || tag.name)===promptWordKey(row.en));
+      if (picked) removePositiveWord(picked,{selectedId:id(row),random});
+      else if (previous) {
+        state.fixed.add(previous.id);
+        renderFixedTags();
+        studioDraft.schedule();
+      } else toggleTag(selection(row));
     }
-    if (!isNegative(row) && byId("manualActions").hidden) setMode("selected");
     sync();
   }
 
-  function picked(row,positive=promptTokens(state.promptSource),negative=promptTokens(negativeText() || "")) {
+  function picked(row,positive=promptTokens(currentText()),negative=promptTokens(negativeText() || "")) {
     const key=promptWordKey(row.en);
-    return isNegative(row) ? negative.has(key) : !!matchingPromptWord(positive,key) || state.selected.has(id(row));
+    return isNegative(row) ? negative.has(key) : !!matchingPromptWord(positive,key);
+  }
+
+  // Read the effective prompt only. This status belongs to the library's
+  // existing hint, and never edits the prefix, pins, or selected tags.
+  function syncSafeStatus() {
+    const hint=byId("wordPrefix");
+    if (!hint) return;
+    const manual=byId("randomActions").hidden;
+    const text=manual ? els.finalPromptInput.value : randomMixer.previewPrompt ?? randomMixer.sourceText();
+    const active=!negativeFilter()("safe") && promptParts(text).some(part=>conflictKey(promptWordKey(part))==="safe");
+    const label=active ? "已使用 safe" : "未使用 safe";
+    if (hint.textContent!==label) hint.textContent=label;
   }
 
   function sync() {
     syncMaleButton();
     if (!library || (state.activeGroup!=="r18" && byId("globalGrid").dataset.scope!=="r18" && catalogParent()!=="all")) return;
-    const positive = promptTokens(state.promptSource);
+    const positive = promptTokens(currentText());
     for (const key of positive) positive.add(basePromptKey(key));
     const negative = promptTokens(negativeText() || "");
     for (const button of document.querySelectorAll(".word-choice[data-target]")) {
@@ -306,11 +278,7 @@ const r18Library = (() => {
       button.setAttribute("aria-pressed", String(active));
       button.querySelector(".word-mark").textContent = active ? "✓" : "+";
     }
-    const hint = byId("wordPrefix");
-    if (hint) {
-      hint.hidden = !suspended && !els.rawPrefixInput.value.split(",").some(isSafe);
-      hint.textContent = suspended ? "已临时移除 safe，全部取消后恢复" : "仅选择 R18 专属词时移除前缀中的 safe";
-    }
+    syncSafeStatus();
   }
 
   function render(data) {
@@ -340,13 +308,10 @@ const r18Library = (() => {
     byId("totalItems").textContent = matches.length+" / "+data.items.length+" 个标签";
     const grid = els.tagGrid;
     grid.replaceChildren();
-    const guide = node("div","word-guide");
-    guide.append(node("span","","仅限成人 · 点击缩略图放大，点击词条添加或移除。负面词写入负向提示词。"));
-    const prefix = node("span","quiet");
+    const prefix = node("span","");
     prefix.id = "wordPrefix";
     prefix.setAttribute("role","status");
-    guide.append(prefix);
-    grid.append(guide);
+    grid.append(prefix);
     if (!matches.length) grid.append(node("p","word-empty","没有匹配的标签。可清空搜索或重置筛选。"));
     let previous, cards;
     for (const row of matches) {
@@ -374,12 +339,12 @@ const r18Library = (() => {
     button.dataset.target = isNegative(row) ? "negative" : "positive";
     button.title = [row.note,data.origins[row.origin],row.row && data.sheet+" · 第 "+row.row+" 行"].filter(Boolean).join("\n");
     button.setAttribute("aria-label",(isNegative(row)?"负向":"正向")+" · "+row.zh+" · "+row.en);
-    const label=(grid!==els.tagGrid || state.activeGroup!=="r18") && isNegative(row) ? "负向 · "+row.zh : row.zh;
+    const label=(grid!==els.tagGrid || catalogView()!=="r18") && isNegative(row) ? "负向 · "+row.zh : row.zh;
     button.append(node("strong","",label),node("span","word-en",row.en),node("span","word-mark","+"));
     button.onclick = ()=>toggle(row);
     return catalogExamples.wrap(button,row,row.zh,grid);
   }
 
-  return {load,loadView,render,sync,card,alignPrefix,randomPrefix,snapshot,restore,toggleMale,
-    negativeChanged,negativeChips,clearNegativePicks};
+  return {load,loadView,render,sync,syncSafeStatus,card,masksSafe,snapshot,restore,toggleMale,toggle,
+    selection,isNegative,negativeChanged,negativeChips,clearNegativePicks};
 })();

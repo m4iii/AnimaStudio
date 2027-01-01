@@ -11,32 +11,33 @@ function setGridZoom(grid,value) {
     grid.style.setProperty("--"+key,size+"px");
 }
 
-const browseZoom=(()=>{
-  const key="anima.studio.zoom", controls=new Map();
+function createBrowseZoom(key,applySize=setGridZoom) {
+  const controls=new Map();
   let current=localStorage.getItem(key);
   function bind(input,grid,flow) {
     current ??= input.value;
     input.value=current;
-    setGridZoom(grid,input.value);
+    applySize(grid,input.value);
     controls.set(input,{grid,flow});
     input.oninput=()=>{
       current=input.value;
       for (const [slider,view] of controls) {
         slider.value=current;
-        setGridZoom(view.grid,current);
+        applySize(view.grid,current);
         view.flow.resize();
       }
     };
     input.onchange=()=>localStorage.setItem(key,input.value);
   }
   return {bind};
-})();
+}
+const browseZoom=createBrowseZoom("anima.studio.zoom");
 
 // Cache data separately from the mounted rows. An API page can end midway
 // through a grid row. Adjacent rows share pending requests.
 function browsePages(size, first, fetchPage) {
   const cache = new Map(), recent = new Set();
-  if (first) cache.set(0, {items:first.items});
+  if (first) cache.set((first.page || 1)-1, {items:first.items});
   function get(i) {
     let entry = cache.get(i);
     if (!entry) {
@@ -73,6 +74,8 @@ function browsePages(size, first, fetchPage) {
   // Keep the last few actual landing pages when a rapid drag churns
   // through the cache. Pin at most half of the existing eight slots.
   read.positions=first?.positions;
+  // Selection and preview need the whole logical page, including unmounted rows.
+  read.cachedPage=page=>cache.get(page-1)?.items;
   read.retain = (start,end) => {
     for (let i=Math.floor(start/size); i*size<end; i++) {
       if (!cache.get(i)?.items) continue;
@@ -104,15 +107,30 @@ const materialIndex=(()=>{
     }
     return pending;
   }
+  // Derive names from the live card index, never from a costume's full
+  // prompt or its related tags. Reuse card IDs only to resolve thumbnails.
+  async function characterNames(cards,labels) {
+    const images=await api("/static/character-previews.json?v=1",{cache:"no-cache"}).catch(()=>({}));
+    const items=[];
+    for (const [id,name,,work] of cards) {
+      if (!name) continue;
+      const raw=name.replace(/[()]/g,"\\$&");
+      const image=images[id] || "";
+      items.push({id,type:"character",name,raw,name_zh:wordZh(raw),image,cached:!!image,
+        copyright:labels[work],nameOnly:true});
+    }
+    return {items};
+  }
   function singleTags() {
     if (!singles) {
-      const request=load().then(({single_ids:ids})=>{
+      const request=load().then(({single_ids:ids,groups,labels})=>{
         const pages=[];
         for (let i=0;i<ids.length;i+=150) {
           const params=new URLSearchParams();
           for (const id of ids.slice(i,i+150)) params.append("id",id);
           pages.push(api("/api/catalog-cards?"+params));
         }
+        if (groups?.character?.length) pages.push(characterNames(groups.character,labels));
         return Promise.all(pages).then(results=>results.flatMap(page=>page.items));
       });
       singles=request;
@@ -123,8 +141,8 @@ const materialIndex=(()=>{
   return {url,load,singleTags,reset(){pending=singles=null;}};
 })();
 
-// An exact, single-field prompt has the same picture in every term picker.
-// A multi-field entry can illustrate its own combination, never its parts.
+// All term pickers share one preview index. Never illustrate a component
+// with a multi-field card or infer an alias from a partial text match.
 const catalogExamples=(()=>{
   const exact=new Map();
   let resolved=new WeakMap();
@@ -135,8 +153,17 @@ const catalogExamples=(()=>{
     const remember=(word,record)=>{
       if (word && record.preview && !exact.has(word)) exact.set(word,record);
     };
-    for (const row of tools) if (row.parts.length===1) remember(key(row),row);
-    for (const {row} of wardrobe) remember(key(row),row);
+    for (const row of tools) if (row.source==="raven" && row.parts.length===1) remember(key(row),row);
+    for (const {row} of wardrobe) {
+      if (!row.ravenAlias) continue;
+      const original=exact.get(promptWordKey(row.ravenAlias));
+      if (original?.source!=="raven") continue;
+      // Keep the viewer position and prompt independent even when two words
+      // use the same Raven thumbnail. The atlas needs its original asset ID.
+      remember(key(row),{id:row.id,assetId:original.id,name:row.name,preview:original.preview,
+        imageCredit:"渡鸦的构图鉴 · "+original.name+" ("+row.ravenAlias+")"});
+    }
+    for (const row of tools) if (row.source!=="raven" && row.parts.length===1) remember(key(row),row);
     for (const tag of native) {
       if (tag.cached && tag.image) remember(promptWordKey(tag.raw),{id:tag.id,preview:tag.image,name:tag.name});
     }
@@ -156,7 +183,7 @@ const catalogExamples=(()=>{
     if (!frame || row.preview===frame.preview) return row;
     // Search renders terms as cards. Keep their selection key and prompt,
     // but use the very same local asset and credit as the term picker.
-    return {...row,preview:frame.preview,assetId:frame.id,credit:frame.credit,imageCredit:frame.imageCredit};
+    return {...row,preview:frame.preview,assetId:frame.assetId || frame.id,credit:frame.credit,imageCredit:frame.imageCredit};
   }
   function wrap(button,item,label,grid) {
     const frame=example(item);
@@ -164,7 +191,7 @@ const catalogExamples=(()=>{
     const box=document.createElement("div");
     box.className="word-with-example";
     const thumb=previewButton(frame.preview,frame.credit ? label+" · "+frame.credit+".jpg" : label,grid,
-      {wordExample:true,exampleId:grid===els.tagGrid && isWordView() ? frame.id : null,assetId:frame.id});
+      {wordExample:true,exampleId:grid===els.tagGrid && isWordView() ? frame.id : null,assetId:frame.assetId || frame.id});
     thumb.title="放大查看 · "+(frame.imageCredit || label);
     thumb.setAttribute("aria-label","预览"+label+"的参考图");
     thumb.querySelector("img").addEventListener("error",()=>box.replaceWith(button),{once:true});
@@ -174,12 +201,82 @@ const catalogExamples=(()=>{
   return {index,example,cardRow,wrap,reset(){exact.clear();resolved=new WeakMap();}};
 })();
 
+async function previewBatch(paths,signal,priority="auto") {
+  const response=await fetch("/api/preview-batch",{method:"POST",signal,priority,
+    headers:{"Content-Type":"application/json"},body:JSON.stringify({paths})});
+  if (!response.ok) throw Error("Preview batch unavailable");
+  const {images}=await response.json();
+  if (!Array.isArray(images) || images.length!==paths.length) throw Error("Incomplete preview response");
+  return images;
+}
+
 // The rail uses a compact array for the exact filtered order. Resolve its
 // visible slice against local contact sheets independently of the API pages.
 // Optional: a fresh install or an incomplete cache uses the normal card path.
 const gridAtlas=(()=>{
   const packs=new Map();
+  const covers=new Map(), coverLimit=1200;
   const enabled=typeof window.fetch==="function" && typeof Image==="function";
+  // Personal works change while the grid is open. Keep only a bounded set
+  // of decoded 144px covers, keyed by the exact source version, in memory.
+  function prime(view,first) {
+    if (!enabled || !view.timeline || view.closed) return;
+    const all=view.timeline;
+    const start=Math.max(0,Math.min(all.length-coverLimit,Math.floor(first/120)*120-480));
+    if (view.coverStart===start) return;
+    view.coverStart=start;
+    view.coverRequest?.abort();
+    const request=view.coverRequest=new AbortController();
+    const entries=all.slice(start,start+coverLimit).filter(e=>e.card);
+    const pending=entries.filter(e=>!covers.has(e.card));
+    for (const e of entries) {
+      const img=covers.get(e.card);
+      if (img) { covers.delete(e.card); covers.set(e.card,img); }
+    }
+    async function load() {
+      while (pending.length && !request.signal.aborted) {
+        const batch=pending.splice(0,40);
+        const sources=await previewBatch(batch.map(e=>e.tiny),request.signal,"low");
+        await Promise.all(sources.map(async (source,i)=>{
+          if (!source || request.signal.aborted) return;
+          const img=new Image();
+          img.src=source;
+          try { await img.decode(); } catch { return; }
+          if (request.signal.aborted) return;
+          covers.set(batch[i].card,img);
+          if (covers.size>coverLimit) covers.delete(covers.keys().next().value);
+        }));
+        if (request.signal.aborted) return;
+        for (const row of view.live) {
+          const top=row.top+view.paddingTop;
+          if (top+row.size>=view.y && top<view.y+view.height) reveal(view,row);
+        }
+      }
+    }
+    // Let the first visible card request go first. It may need to build
+    // previews on disk when Studio is opened with a newly imported gallery.
+    view.coversReady=new Promise(resolve=>setTimeout(resolve,0)).then(load)
+      .catch(()=>{ /* The ordinary card path remains available. */ });
+  }
+  function coverTile(key) {
+    const img=covers.get(key);
+    return img && drawTile(img,key,0,0,img.naturalWidth,img.naturalHeight);
+  }
+  // A batch can beat the metadata needed by the buttons. Paint the decoded
+  // card in the same cell immediately, then hand it to the real button.
+  async function refine(row,index,src) {
+    if (!row.preview || row.refined?.has(index)) return;
+    (row.refined ||= new Set()).add(index);
+    const cell=row.el.children[index-row.first], img=new Image();
+    img.src=src;
+    try { await img.decode(); } catch { return; }
+    if (!cell?.isConnected || !row.pending || !row.preview) return;
+    const canvas=drawTile(img,cell.dataset.key,0,0,img.naturalWidth,img.naturalHeight);
+    if (!canvas) return;
+    canvas.dataset.index=String(index);
+    canvas.dataset.mode="card";
+    cell.replaceChildren(canvas);
+  }
   function open(name) {
     if (!enabled || packs.has(name)) return;
     const pack={};
@@ -213,6 +310,7 @@ const gridAtlas=(()=>{
   }
   function prepare(view) {
     if (!enabled) return;
+    if (view.timeline) return prime(view,view.start);
     if (view.tools || view.read?.toolAt) open("tools");
     const positions=view.read?.positions;
     if (!positions) return;
@@ -231,6 +329,9 @@ const gridAtlas=(()=>{
     if (!sheet?.naturalWidth || !sheet.complete) return;
     const id=pack.ids[index];
     if (name==="p2" && artistView.hasReference(id)) return;
+    return drawTile(sheet,id,(index%cols)*w,(Math.floor(index/cols)%rows)*h,w,h);
+  }
+  function drawTile(sheet,id,x,y,w,h) {
     const canvas=document.createElement("canvas");
     canvas.className="scrub-tile";
     canvas.setAttribute("aria-hidden","true");
@@ -238,14 +339,30 @@ const gridAtlas=(()=>{
     canvas.dataset.scrubId=id;
     const ctx=canvas.getContext("2d",{alpha:false});
     if (!ctx) return;
-    ctx.drawImage(sheet,(index%cols)*w,(Math.floor(index/cols)%rows)*h,w,h,0,0,w,h);
+    ctx.drawImage(sheet,x,y,w,h,0,0,w,h);
     return canvas;
   }
   function preview(view,row) {
-    if (!enabled || (!view.tools && !view.read?.positions && !view.read?.toolAt)) return false;
+    if (!enabled || (!view.timeline && !view.tools && !view.read?.positions && !view.read?.toolAt)) return false;
     const fragment=document.createDocumentFragment();
     let filled=0;
     for (let i=row.first;i<row.until;i++) {
+      if (view.timeline) {
+        const holder=document.createElement("div");
+        holder.className="scrub-cell";
+        const key=view.timeline[i].card;
+        if (key) {
+          holder.dataset.key=key;
+          const canvas=coverTile(key);
+          if (canvas) {
+            canvas.dataset.index=String(i);
+            holder.append(canvas);
+          }
+          filled++;
+        }
+        fragment.append(holder);
+        continue;
+      }
       const slot=view.read?.positions?.[i];
       const artist=slot>0;
       const toolId=view.tools ? view.items[i].id : view.read?.toolAt?.(i);
@@ -272,13 +389,18 @@ const gridAtlas=(()=>{
   // An earlier, unfilled buffer row may enter the viewport during a slow
   // sweep. Attach the image without replacing its interactive card.
   function reveal(view,row) {
-    if (!enabled || row.preview || (!view.tools && !view.read?.positions && !view.read?.toolAt)) return;
+    if (!enabled || row.preview || (!view.timeline && !view.tools && !view.read?.positions && !view.read?.toolAt)) return;
     if (row.pending) {
       row.preview=preview(view,row);
       return;
     }
     for (const img of row.el.querySelectorAll("img[data-grid-src]")) {
       if (img.previousElementSibling?.classList.contains("scrub-tile")) continue;
+      if (view.timeline) {
+        const canvas=coverTile(img.dataset.gridSrc);
+        if (canvas) attach(img,canvas);
+        continue;
+      }
       const card=img.closest("[data-browse-index]");
       if (!card) continue;
       const i=Number(card.dataset.browseIndex);
@@ -318,6 +440,11 @@ const gridAtlas=(()=>{
   function transfer(el,fragment) {
     for (const canvas of el.querySelectorAll(".scrub-tile")) {
       const card=fragment.querySelector('[data-browse-index="'+canvas.dataset.index+'"]');
+      if (card && canvas.dataset.scrubId.startsWith("/generated-")) {
+        const img=[...card.querySelectorAll("img")].find(node=>node.gridKey===canvas.dataset.scrubId);
+        if (img && !(img.complete && img.naturalWidth)) attach(img,canvas);
+        continue;
+      }
       if (card?.dataset.id!==canvas.dataset.scrubId) continue;
       const img=[...card.querySelectorAll(".sample-image,.tag-image img")].find(node=>
         !node.hidden && (!node.dataset.mode || node.dataset.mode===canvas.dataset.mode));
@@ -325,7 +452,7 @@ const gridAtlas=(()=>{
       attach(img,canvas);
     }
   }
-  return {prepare,preview,reveal,transfer,example,clear:()=>packs.clear()};
+  return {prepare,prime,preview,reveal,refine,transfer,example,clear(){packs.clear();covers.clear();}};
 })();
 
 // A single in-flight request per grid prevents
@@ -347,10 +474,11 @@ const gridThumbnails=(()=>{
   }
   function source(img,path,exampleId) {
     if ((!collecting && (!exampleId || !window.IntersectionObserver)) || !enabled ||
-        !/^\/(?:api\/(?:cached-image|tools-preview)|static\/wardrobe)\//.test(path)) {
-      img.src=path;
+        !/^\/(?:api\/(?:cached-image|tools-preview)|static\/wardrobe|generated-(?:assets|trash))\//.test(path)) {
+      img.src=img.previewPath || path;
       return;
     }
+    img.gridKey=path;
     const src=cache.get(path);
     if (src) {
       remember(path,src);
@@ -372,6 +500,7 @@ const gridThumbnails=(()=>{
     view.closed=true;
     view.observer?.disconnect();
     clearTimeout(view.ahead);
+    view.coverRequest?.abort();
     view.request?.abort();
   }
   // Short, unvirtualized lists (expressions and the dedicated R18 picker)
@@ -417,12 +546,12 @@ const gridThumbnails=(()=>{
       for (const img of images) {
         const path=img.dataset.gridSrc;
         if (!path) continue;
-        if (cache.has(path) || view.legacyImages) {
-          img.src=cache.get(path) || path;
+        if (cache.has(path) || view.legacyImages || view.misses?.has(path)) {
+          img.src=cache.get(path) || img.previewPath || path;
           delete img.dataset.gridSrc;
         } else {
           if (img.dataset.exampleId) gridAtlas.example(img,path,img.dataset.exampleId);
-          if (view.drag && !view.still && img.previousElementSibling?.classList.contains("scrub-tile")) continue;
+          if (view.drag && !view.still && !view.timeline && img.previousElementSibling?.classList.contains("scrub-tile")) continue;
           if (!wanted.has(path)) wanted.set(path,[]);
           wanted.get(path).push(img);
         }
@@ -431,7 +560,20 @@ const gridThumbnails=(()=>{
     if (view.inline) include(view.inline);
     for (const row of view.live || []) {
       const top=row.top+view.paddingTop;
-      if (!row.el || row.pending || top+row.size<y-pad || top>=y+view.height+pad) continue;
+      if (!row.el || top+row.size<y-pad || top>=y+view.height+pad) continue;
+      if (row.pending) {
+        // The gallery index already has the image identities. Start the
+        // visible card downloads alongside metadata, respecting the drag clock.
+        if (view.timeline && !row.deferred && !view.legacyImages) {
+          for (let i=row.first;i<row.until;i++) {
+            const key=view.timeline[i].card;
+            if (!key || view.misses?.has(key)) continue;
+            if (cache.has(key)) gridAtlas.refine(row,i,cache.get(key));
+            else if (!wanted.has(key)) wanted.set(key,[]);
+          }
+        }
+        continue;
+      }
       include(row.el.querySelectorAll("img[data-grid-src]"));
     }
     // Never hold up in-memory tiles behind a previous full-resolution request.
@@ -441,20 +583,17 @@ const gridThumbnails=(()=>{
     const request=view.request=new AbortController();
     view.requestY=y;
     try {
-      const response=await fetch("/api/preview-batch",{method:"POST",signal:request.signal,
-        headers:{"Content-Type":"application/json"},body:JSON.stringify({paths})});
-      if (!response.ok) throw Error("Preview batch unavailable");
-      const {images}=await response.json();
+      const images=await previewBatch(paths,request.signal);
       if (view.closed || view.request!==request) return;
-      if (!Array.isArray(images) || images.length!==paths.length) throw Error("Incomplete preview response");
       paths.forEach((path,i)=>{
         const src=images[i];
         if (src) remember(path,src);
+        else if (view.timeline) (view.misses ||= new Set()).add(path);
         for (const img of wanted.get(path)) {
           if (!img.isConnected || img.dataset.gridSrc!==path) continue;
           delete img.dataset.gridSrc;
           img.loading="eager";
-          img.src=src || path;
+          img.src=src || img.previewPath || path;
         }
       });
     } catch {
@@ -492,9 +631,9 @@ const browsePreviews = new WeakMap();
 
 // Both the library and global search scroll natively. Section shells keep real
 // headings and a full-length scrollbar. Only nearby rows own cards and images.
-function continuousGrid(grid) {
+function continuousGrid(grid,{zoom=true}={}) {
   const nav=grid.nextElementSibling;
-  if (!grid.browseSizes) setGridZoom(grid,3);
+  if (zoom && !grid.browseSizes) setGridZoom(grid,3);
   const select=nav.querySelector("select"), rail=nav.querySelector(".browse-rail");
   const ticks=nav.querySelector(".browse-ticks"), home=nav.querySelector("button");
   const tip=nav.querySelector(".browse-tip");
@@ -518,6 +657,8 @@ function continuousGrid(grid) {
       view=null;
     }
     nav.hidden=true;
+    select.replaceChildren();
+    ticks.replaceChildren();
     grid.classList.remove("flow-grid");
     grid.removeAttribute("aria-busy");
   }
@@ -541,11 +682,11 @@ function continuousGrid(grid) {
   else window.addEventListener("resize",()=>schedule(true));
 
   // Find the row at an offset without reading hundreds of DOM rectangles.
-  function locate(value, field="top") {
-    let lo=0,hi=view.rows.length;
+  function locate(value, field="top", rows=view.rows) {
+    let lo=0,hi=rows.length;
     while (lo+1<hi) {
       const mid=(lo+hi)>>1;
-      if (view.rows[mid][field]<=value) lo=mid;
+      if (rows[mid][field]<=value) lo=mid;
       else hi=mid;
     }
     return lo;
@@ -559,75 +700,204 @@ function continuousGrid(grid) {
     return row.top+row.size<=edge && i+1<view.rows.length ? i+1 : i;
   }
   function seek(y) {
+    view.landing=null;
     grid.scrollTop=clamp(y,view.max);
     schedule();
   }
   home.onclick=()=>{ if (view) { seek(0); grid.focus({preventScroll:true}); } };
   select.onchange=()=>{
-    const group=view?.sections[Number(select.value)];
-    if (group) seek(group.top);
+    const stop=view?.stops?.[Number(select.value)];
+    if (stop) jump(stop);
   };
-  // A section mark and the thumb centre share one coordinate system. When
-  // sections are too close, keep the exact destinations in the list menu.
+  function jump(stop) {
+    seek(stop.top);
+    view.landing=stop;
+    progress(stop.top);
+  }
+
+  // Jump by absolute item, even when its row is not mounted. A short move
+  // within the visible area should not displace the surrounding thumbnails.
+  function reveal(index,ready) {
+    if (!view?.rows.length || view.existing || index<0 || index>=view.rows.at(-1).until) return false;
+    const row=view.rows[locate(index,"first")];
+    const top=row.top+view.paddingTop, y=grid.scrollTop;
+    if (top<y+view.head || top+row.size>y+view.height) {
+      seek(top-Math.max(0,(view.height-row.size)/2));
+      paint();
+    }
+    if (!row.el || row.pending) row.onReady=ready;
+    else ready(row.el);
+    return true;
+  }
+
+  // A titled material view uses its real headings for all navigation.
+  // Other views can still mark individual items without splitting a row.
+  function destinations() {
+    const {sections,markers,rows}=view;
+    const total=rows.at(-1).until;
+    // Time boundaries can fall inside a row. Do not add headings, padding or
+    // numbered fallback stops, including when only one date is visible.
+    if (view.timeline) return markers.map(m=>({...m}));
+    const named=!view.sectionTitle && sections.length===1 && Array.isArray(markers) ?
+      markers.filter(m=>Number.isInteger(m?.start) && m.start>=0 && m.start<total && typeof m.title==="string" && m.title.trim())
+        .map(({start,title})=>({start,title:title.trim()})).sort((a,b)=>a.start-b.start) : [];
+    if (!named.length) for (const section of sections) {
+      if (section.title && section.total) named.push({start:section.start,title:section.title,section});
+    }
+    if (view.sectionTitle || named.length>1) return named;
+
+    // Use round item numbers on long lists, and always offer both ends,
+    // even when a single row is taller than the viewport.
+    const result=named.slice();
+    const count=Math.max(2,Math.min(14,rows.length,Math.floor(view.height/54)));
+    const interval=total/(count-1), scale=10**Math.floor(Math.log10(interval));
+    const step=[1,2,5,10].find(n=>n*scale>=interval)*scale;
+    const add=(start,end=false)=>{
+      const n=end && total===1 ? "底部" : "第 "+(start+1).toLocaleString()+" 项";
+      result.push({start,title:n,numbered:true,end});
+    };
+    if (!named.length || named[0].start>0) add(0);
+    for (let i=step-1;i<total-1;i+=step) {
+      const row=rows[locate(i,"first")];
+      if (row.first && row.top-view.head<view.max && !named.some(m=>m.start===i)) add(i);
+    }
+    if (total===1 || named[0]?.start!==total-1) add(total-1,true);
+    return result.sort((a,b)=>a.start-b.start);
+  }
+
+  function setupStops() {
+    const stops=destinations();
+    const numbered=stops.some(m=>m.numbered);
+    const series=stops.some(m=>m.section?.series);
+    select.title=view.timeline ? "跳至时间" : numbered ? "跳至位置" : series ? "跳至分类或作品" : "跳至分类";
+    select.setAttribute("aria-label",select.title);
+    select.parentElement.hidden=stops.length<2;
+    const options=[], marks=[];
+    // Sample the work markers, never the jump list. In a mixed catalog a
+    // long run of unrelated terms can compress several major works into
+    // a few pixels. Keep works large enough to fill a slot on their own.
+    const slots=Math.max(1,(view.height-96)/18);
+    const spacing=view.max/slots;
+    const workItems=series ? stops.reduce((n,m)=>n+(m.section?.series ? m.section.total : 0),0) : 0;
+    // A few large franchises and hundreds of tiny ones share the term rail.
+    // A work with at least 1% of all names should still have its own marker.
+    const perSlot=workItems/(view.words ? Math.max(100,slots) : slots);
+    let lastWork=-Infinity;
+    stops.forEach((stop,index)=>{
+      const option=document.createElement("option");
+      option.value=String(index);
+      option.textContent=stop.title;
+      option.dataset.start=String(stop.start);
+      options.push(option);
+      stop.index=index;
+      if (view.timeline) {
+        const top=clamp(view.rows[locate(stop.start,"first")].top,view.max);
+        if (index && index!==stops.length-1 && (top-lastWork<spacing || view.max-top<spacing)) return;
+        lastWork=top;
+      }
+      if (stop.section?.series) {
+        if (stop.section.packedInto || (stop.section.top-lastWork<spacing && stop.section.total<perSlot)) return;
+        lastWork=stop.section.top;
+      }
+      const tick=document.createElement("i");
+      tick.dataset.index=String(index);
+      tick.dataset.start=String(stop.start);
+      tick.dataset.title=stop.title;
+      stop.tick=tick;
+      marks.push(stop);
+    });
+    select.replaceChildren(...options);
+    ticks.replaceChildren(...marks.map(m=>m.tick));
+    view.stops=stops;
+    view.marks=marks;
+    view.active?.section?.heading?.classList.remove("work-target");
+    view.active=null;
+    view.landing=null;
+  }
+
+  // Keep a linear scrollbar and a separate column of marks. Spread crowded
+  // headings just enough to distinguish them, retaining every exact target
+  // in the menu even if several share the same row or final screen.
   function updateTrack() {
-    const {max,height,sections}=view;
-    nav.hidden=max<=1;
+    const {max,height,rows}=view;
+    // Reuse all tick elements across row measurements and scroll frames.
+    if (rows.length && (!view.stops || !view.drag && (view.stopRows!==rows.length || view.stopHeight!==height))) {
+      setupStops();
+      view.stopRows=rows.length;
+      view.stopHeight=height;
+    }
+    nav.hidden=max<1 || !rows.length;
     if (nav.hidden) {
       stopDrag();
       view.track=null;
+      if (rows.length) view.onMarker?.(view.stops[0]);
       return;
     }
-    const h=rail.clientHeight || Math.max(60,height-(sections.length>1 ? 64 : 36));
-    const size=Math.min(h*.85,sections.length>1 ? 32 : Math.max(28,h*height/(height+max)));
-    const travel=h-size, marks=[];
+    const marks=view.marks;
+    const h=rail.clientHeight || Math.max(60,height-(marks.length>1 ? 64 : 36));
+    const size=Math.min(h*.5,32);
+    const travel=h-size, gap=Math.min(14,travel/Math.max(1,marks.length-1));
     rail.style.setProperty("--thumb-size",size+"px");
-    if (sections.length>1) {
-      let last=-Infinity;
-      for (const group of sections) {
-        if (group.top>max && group!==sections.at(-1)) continue;
-        const center=size/2+travel*clamp(group.top/max,1);
-        if (center-last<16) continue;
-        last=center;
-        const tick=document.createElement("i");
-        tick.style.top=center+"px";
-        tick.dataset.index=String(group.index);
-        marks.push({center,group,tick});
-      }
+    rail.style.setProperty("--tick-height",Math.max(1,Math.min(5,gap*.55))+"px");
+    for (const mark of view.stops) {
+      const top=mark.section?.top ?? rows[locate(mark.start,"first")].top-view.head;
+      mark.top=mark.end ? max : clamp(top,max);
     }
-    ticks.replaceChildren(...marks.map(m=>m.tick));
+    let last=-Infinity;
+    for (const [i,mark] of marks.entries()) {
+      const ideal=size/2+travel*mark.top/max;
+      const limit=h-size/2-gap*(marks.length-1-i);
+      mark.center=Math.min(limit,Math.max(ideal,last+gap));
+      mark.packed=Math.abs(ideal-mark.center)>7;
+      mark.tick.style.top=mark.center+"px";
+      last=mark.center;
+    }
     view.track={size,travel,marks};
     const drag=view.drag;
     if (drag) drag.target=clamp(grid.scrollTop,max);
     progress(drag?.target ?? grid.scrollTop);
-    if (drag) {
-      const mark=marks.find(m=>m.group===drag.snap);
-      showTip(mark ? Math.min(max,mark.group.top) : drag.target,mark);
-    } else if (!tip.hidden) hideTip();
+    if (drag) showTip(drag.snap?.top ?? drag.target,drag.snap);
+    else if (!tip.hidden) hideTip();
   }
 
-  function describe(y) {
-    const end=y>=view.max-1;
-    // A section label changes when its heading reaches the sticky position.
-    // This can be later than its first row becoming visible below the heading.
-    const row=view.rows[view.head ? locate(y+view.head+1) : readingRow(y)];
-    const group=end ? view.sections.at(-1) : row.group;
-    const label=group.title || "第 "+(row.first+1).toLocaleString()+" 项";
+  function describe(y,stop) {
+    const end=y>=view.max-.5;
+    const marks=view.stops;
+    let current=stop || (end ? marks.at(-1) : y<.5 ? marks[0] : marks[locate(y+.5,"top",marks)]);
+    // When several small works share a row, regular scrolling reports the
+    // leftmost work. An explicit menu jump still targets the requested one.
+    if (!stop && !end && current.section?.packedInto) current=marks[current.section.packedInto.index];
     const percent=end ? 100 : Math.min(99,Math.round(100*y/view.max));
-    return {group,label,percent};
+    if (view.timeline) {
+      const first=end ? view.timeline.length-1 : view.rows[readingRow(y)].first;
+      if (!stop) current=marks[locate(first,"start",marks)];
+      return {current,label:stop ? current.title : view.timeline[first].caption,percent};
+    }
+    if (stop || current.section || Math.abs(y-current.top)<=.5)
+      return {current,label:current.title,percent};
+    const first=view.rows[readingRow(y)].first;
+    return {current,label:"第 "+(first+1).toLocaleString()+" 项",percent};
   }
 
   function progress(y) {
     const t=view.track;
     if (!t) return;
     y=clamp(y || 0,view.max);
-    if (t.y===y) return;
+    if (view.landing && Math.abs(y-view.landing.top)>.75) view.landing=null;
+    if (t.y===y && t.landing===view.landing) return;
     t.y=y;
-    const {group,label,percent}=describe(y);
-    if (t.group!==group) {
-      t.group=group;
-      if (group.title) select.value=String(group.index);
-      for (const mark of t.marks) mark.tick.classList.toggle("active",mark.group===group);
+    t.landing=view.landing;
+    const {current,label,percent}=describe(y,view.landing);
+    if (view.active!==current) {
+      view.active?.tick?.classList.remove("active");
+      view.active?.section?.heading?.classList.remove("work-target");
+      view.active=current;
+      select.value=String(current.index);
+      current.tick?.classList.add("active");
+      view.onMarker?.(current);
     }
+    if (current.section?.series) current.section.heading.classList.toggle("work-target",!!view.landing);
+    rail.classList.toggle("between-works",!!(current.section?.series || view.timeline) && !current.tick);
     home.disabled=y<1;
     rail.style.setProperty("--thumb-top",t.travel*y/view.max+"px");
     rail.setAttribute("aria-valuenow",String(percent));
@@ -642,38 +912,45 @@ function continuousGrid(grid) {
 
   function showTip(y,mark) {
     const t=view.track;
-    const {label,percent}=describe(y);
+    const {label,percent}=describe(y,mark);
     if (view.preview!==mark?.tick) {
       view.preview?.classList.remove("preview");
       view.preview=mark?.tick;
       view.preview?.classList.add("preview");
     }
-    tipTitle.textContent=label;
+    if (tipTitle.textContent!==label) tipTitle.textContent=label;
     tipPercent.textContent=percent+"%";
-    tip.style.top=(t.size/2+t.travel*y/view.max)+"px";
+    tip.style.top=(mark?.center ?? t.size/2+t.travel*y/view.max)+"px";
     tip.classList.toggle("snapped",!!mark);
     tip.hidden=false;
   }
 
-  // Hit testing belongs only to the side rail. Native scrolling, momentum
-  // and keyboard navigation in the cards never snap to a section.
+  function nearest(t,center) {
+    const i=locate(center,"center",t.marks);
+    const a=t.marks[i], b=t.marks[i+1];
+    const mark=b && b.center-center<center-a.center ? b : a;
+    return Math.abs(mark.center-center)<=7 ? mark : null;
+  }
+
+  // The thumb follows every movement, even one pixel off the first node.
+  // Resolve a marker only on release. Offset marks have their own hit area,
+  // so a dense run of categories cannot trap an ordinary scrollbar drag.
   function pointAt(e) {
     const {track:t,drag,max}=view;
-    const top=drag?.top ?? rail.getBoundingClientRect().top;
-    const local=e.clientY-top;
+    const rect=drag?.rect ?? rail.getBoundingClientRect();
+    const local=e.clientY-rect.top;
     const thumb=t.size/2+t.travel*t.y/max;
+    const lane=e.clientX>=rect.left && e.clientX<rect.left+rect.width*.47;
     const center=local-(drag?.offset || 0);
-    // Grabbing either end of the thumb must preserve the grab offset, even
-    // if a section dot is underneath it. A mark only snaps on release.
-    const onThumb=!drag && Math.abs(local-thumb)<=t.size/2;
-    const mark=t.marks.find(m=>Math.abs(m.center-center)<=7);
-    const y=onThumb ? t.y : max*clamp((center-t.size/2)/t.travel,1);
-    // Let a tiny movement leave the starting section, even when the thumb
-    // was grabbed off-centre. Moving back later can still snap to it.
-    if (drag && drag.origin!==mark?.group) drag.origin=null;
-    const snap=mark && mark.group!==drag?.origin ? mark : null;
-    showTip(snap ? Math.min(max,snap.group.top) : y,snap);
-    return {y,top,offset:onThumb ? local-thumb : 0,snap:snap?.group,onThumb};
+    const mark=nearest(t,lane ? local : center);
+    const onThumb=!drag && !lane && Math.abs(local-thumb)<=t.size/2;
+    if (drag && drag.origin!==mark) drag.origin=null;
+    const aligned=mark && !mark.packed && !mark.section?.series &&
+      (!(mark.numbered || view.timeline) || !drag || Math.abs(mark.center-center)<1);
+    const snap=mark && mark!==drag?.origin && (lane || aligned) ? mark : null;
+    const y=onThumb ? t.y : !drag && lane && snap ? snap.top : max*clamp((center-t.size/2)/t.travel,1);
+    showTip(snap?.top ?? y,snap);
+    return {y,rect,offset:onThumb ? local-thumb : 0,snap,onThumb};
   }
 
   function scrub({y,snap}) {
@@ -699,6 +976,7 @@ function continuousGrid(grid) {
       }
       populate(row);
     }
+    if (view.timeline) gridThumbnails.update(view);
   }
 
   function stopDrag() {
@@ -721,8 +999,8 @@ function continuousGrid(grid) {
     }
     const hit=pointAt(e);
     const t=view.track, center=t.size/2+t.travel*t.y/view.max;
-    const origin=hit.onThumb ? t.marks.find(m=>Math.abs(m.center-center)<=7)?.group : null;
-    view.drag={id:e.pointerId,offset:hit.offset,top:hit.top,origin,next:0,interval:33,last:performance.now()};
+    const origin=hit.onThumb ? nearest(t,center) : hit.snap?.top===t.y ? hit.snap : null;
+    view.drag={id:e.pointerId,offset:hit.offset,rect:hit.rect,origin,next:0,interval:33,last:performance.now()};
     rail.classList.add("dragging");
     if (e.isTrusted) rail.setPointerCapture(e.pointerId);
     scrub(hit);
@@ -740,7 +1018,8 @@ function continuousGrid(grid) {
     stopDrag();
     const y=clamp(snap?.top ?? target,view.max);
     gridThumbnails.land(view,y);
-    seek(y);
+    if (snap) jump(snap);
+    else seek(y);
     // Mount the destination and start its I/O before the next frame.
     paint();
   };
@@ -777,6 +1056,10 @@ function continuousGrid(grid) {
   function position(anchor,offset,end=false) {
     let y=0;
     for (const group of view.sections) {
+      if (group.packedInto) {
+        group.top=group.packedInto.top;
+        continue;
+      }
       group.top=y;
       y+=view.head;
       for (let i=group.begin;i<group.end;i++) {
@@ -784,7 +1067,14 @@ function continuousGrid(grid) {
         row.top=y;
         y+=row.size+view.gap;
       }
-      group.el.style.height=(y-group.top-(group===view.sections.at(-1) ? view.gap : 0))+"px";
+      // Keep the JS index and the browser's stacked section boxes in lockstep.
+      // Fractional CSS height rounding adds up across hundreds of works.
+      if (group.series) y=Math.round(y);
+      const height=y-group.top-(group.end===view.rows.length ? view.gap : 0);
+      if (group.boxHeight!==height) {
+        group.el.style.height=height+"px";
+        group.boxHeight=height;
+      }
     }
     for (const row of view.live) row.el.style.top=(row.top-row.group.top)+"px";
     view.max=Math.max(0,y-view.gap+view.inset-view.height);
@@ -815,16 +1105,19 @@ function continuousGrid(grid) {
   }
 
   function remove(row) {
+    row.onReady=null;
     view.measure?.unobserve(row.el);
     view.drop?.(row.el);
     row.el.remove();
     row.el=null;
+    row.refined=null;
     row.deferred=false;
     view.live.delete(row);
   }
 
   function layout() {
     if (window.getComputedStyle && !grid.clientWidth) return;
+    if (view.existing) return measureSections();
     gridAtlas.prepare(view);
     const style=window.getComputedStyle?.(grid);
     const px=n=>parseFloat(n) || 0;
@@ -836,8 +1129,8 @@ function continuousGrid(grid) {
     const gap=view.words ? 8 : px(style?.rowGap) || 24;
     const small=window.matchMedia("(max-width: 960px)").matches;
     const pair=grid.classList.contains("compare");
-    const sizes=grid.browseSizes;
-    const sign=[width,cols,cell,gap,small,pair,sizes.word].join("/");
+    const sizes=grid.browseSizes || {};
+    const sign=[width,cols,cell,gap,small,pair,sizes.word,sizes.tile,view.timeline && height].join("/");
     view.height=height;
     view.gap=gap;
     view.paddingTop=px(style?.paddingTop);
@@ -848,23 +1141,43 @@ function continuousGrid(grid) {
     }
     view.sign=sign;
     const old=view.rows.length ? view.rows[readingRow(grid.scrollTop)] : null;
-    const offset=old ? old.top-grid.scrollTop : view.head;
+    const offset=old ? old.top-grid.scrollTop : view.offset ?? view.head;
     for (const row of view.live) remove(row);
     view.rows=[];
     for (const group of view.sections) {
       const minimum=group.examples ? sizes.illustrated : sizes.word;
-      const count=view.words ? Math.max(1,Math.floor((width+gap)/(minimum+gap))) : cols;
+      const words=view.words || group.words;
+      const count=words ? Math.max(1,Math.floor((width+8)/(minimum+8))) : cols;
+      // Consecutive short series can share one physical row. Keep a real
+      // heading over each span of cards and a single contiguous paged read.
+      if (group.series) {
+        const last=view.rows.at(-1);
+        const share=last?.group.series && last.group.total<count && group.start+group.total-last.first<=count;
+        group.packedInto=share ? last.group : null;
+        group.el.hidden=!!share;
+        const host=share ? last.group.el : group.el;
+        group.heading.style.gridColumn="span "+Math.min(group.total,count);
+        host.append(group.heading);
+        if (share) {
+          last.until+=group.total;
+          continue;
+        }
+      }
       group.el.style.setProperty("--flow-cols",String(count));
       group.begin=view.rows.length;
       for (let i=0;i<group.total;i+=count) {
         const first=group.start+i;
-        const size=view.words ? (group.examples ? Math.max(sizes.exampleHeight,72) : 72) :
+        const size=words ? (group.examples ? Math.max(sizes.exampleHeight,72) : 72) :
           view.estimate?.(first,cell,pair) || cell*(pair ? 412/640 : 1.5)+54;
         view.rows.push({group,first,until:Math.min(first+count,group.start+group.total),size});
       }
       group.end=view.rows.length;
     }
-    position(view.rows[locate(old?.first ?? view.start,"first")],offset);
+    const anchor=view.rows[locate(old?.first ?? view.start,"first")];
+    // Keep a partly visible photo on screen even when its new height is
+    // smaller than the number of pixels previously scrolled into the row.
+    const ratio=view.timeline && old && anchor && offset<0 ? Math.min(1,anchor.size/old.size) : 1;
+    position(anchor,offset*ratio);
   }
 
   function populate(row) {
@@ -885,13 +1198,18 @@ function continuousGrid(grid) {
       row.preview=false;
       el.replaceChildren(fragment);
       view.sync?.(el);
+      const ready=row.onReady;
+      row.onReady=null;
+      ready?.(el);
       view.measure?.observe(el);
       gridThumbnails.update(view);
       if (grid.hasAttribute("aria-busy") && ![...view.live].some(r=>r.pending)) grid.removeAttribute("aria-busy");
     }
     const group=row.group;
+    // Only per-section collections use local indices. Both a shared list
+    // and a paged reader retain the original absolute indices across headers.
     const items=group.items ? group.items.slice(row.first-group.start,row.until-group.start) :
-      view.read(row.first,row.until);
+      view.read ? view.read(row.first,row.until) : view.items.slice(row.first,row.until);
     if (!items.then) return fill(items);
     row.pending=true;
     el.style.minHeight=row.size+"px";
@@ -918,6 +1236,7 @@ function continuousGrid(grid) {
 
   function paint() {
     if (!view.rows.length || (window.getComputedStyle && !grid.clientWidth)) return;
+    if (view.existing) return progress(grid.scrollTop);
     const {rows,height,max}=view;
     const y=clamp(grid.scrollTop || 0,max);
     const up=y>0 && y<view.y;
@@ -937,6 +1256,7 @@ function continuousGrid(grid) {
     }
     const top=y-view.paddingTop;
     const first=locate(top), last=locate(top+height);
+    if (view.timeline && !dragging) gridAtlas.prime(view,rows[first].first);
     let start=dragging ? first : locate(y-height*(up ? 1.7 : 1));
     let stop=dragging ? last : locate(y+height*(up ? 2 : 2.7));
     // Keep only contiguous neighbours. A long jump can leave a few rows of
@@ -951,7 +1271,7 @@ function continuousGrid(grid) {
       const row=rows[i];
       if (!row.el) {
         const el=row.el=document.createElement("div");
-        el.className="flow-row"+(view.words ? " word-list" : "");
+        el.className="flow-row"+(view.words || row.group.words ? " word-list" : "");
         el.style.top=(row.top-row.group.top)+"px";
         el._flowRow=row;
         view.live.add(row);
@@ -965,7 +1285,7 @@ function continuousGrid(grid) {
           el.style.minHeight=row.size+"px";
           el.classList.add("row-loading");
         } else populate(row);
-      } else if (dragging && i>=first && i<=last) gridAtlas.reveal(view,row);
+      } else if ((dragging || view.timeline) && i>=first && i<=last) gridAtlas.reveal(view,row);
       next=row;
     }
     // Always paint the newest index this frame. Only full cards and
@@ -987,42 +1307,55 @@ function continuousGrid(grid) {
     if (![...view.live].some(row=>row.pending)) grid.removeAttribute("aria-busy");
   }
 
+  function materialSections({sections,groups,total,items,markers},title) {
+    const existing=sections?.length ? sections : groups;
+    const count=total ?? items?.length;
+    if (existing?.length) return existing;
+    // A partial or unordered marker list cannot define contiguous ranges.
+    // Keep the entire list browsable under its own title in that case.
+    if (!Array.isArray(markers) || markers[0]?.start!==0 || !markers.every((m,i)=>
+      Number.isInteger(m?.start) && m.start<count && (!i || m.start>markers[i-1].start) &&
+      typeof m.title==="string" && m.title.trim())) return [{title,total:count}];
+    return markers.map(({start,title},i)=>({title:title.trim(),total:(markers[i+1]?.start ?? count)-start}));
+  }
+
   function show(options) {
     clear();
     // Card ranges share the word browser's headings and navigation, while
     // keeping the normal card column sizes and a single paged data reader.
-    const sections=options.sections || options.groups || [{total:options.total,items:options.items}];
+    const sectionTitle=typeof options.sectionTitle==="string" ? options.sectionTitle.trim() : "";
+    const sections=sectionTitle ? materialSections(options,sectionTitle) :
+      options.sections || options.groups || [{total:options.total,items:options.items}];
     const stack=document.createElement("div");
     stack.className="browse-stack";
     let start=0;
-    select.replaceChildren();
-    ticks.replaceChildren();
     sections.forEach((group,index)=>{
       group.index=index;
       group.start=start;
-      group.total=group.items?.length ?? group.total;
+      group.total=group.items?.length ?? group.total ?? (sections.length===1 ? options.total ?? options.items?.length : 0);
+      if (sectionTitle) group.title=group.title?.trim() || sectionTitle;
       start+=group.total;
       const el=group.el=document.createElement(group.title ? "section" : "div");
       el.className="flow-section";
       if (group.title) {
-        el.classList.add(options.groups ? "word-group" : "material-group");
+        el.classList.add(options.groups || group.words ? "word-group" : "material-group");
         const title=document.createElement("h3");
         title.textContent=group.title;
+        if (group.series) {
+          group.heading=title;
+          el.classList.add("work-section");
+          title.title=group.series;
+        }
         el.append(title);
-        const option=document.createElement("option");
-        option.value=String(index);
-        option.textContent=group.title;
-        select.append(option);
       }
       stack.append(el);
     });
-    select.parentElement.hidden=sections.length<2;
     if (options.previews) browsePreviews.set(grid,options.previews);
     grid.replaceChildren(stack);
     grid.classList.add("flow-grid");
     grid.setAttribute("aria-busy","true");
     grid.scrollTop=0;
-    view={start:0,...options,sections,rows:[],words:!!options.groups,head:sections[0]?.title ? 36 : 0,
+    view={start:0,...options,sectionTitle,sections,rows:[],words:!!options.groups,head:sections[0]?.title ? 36 : 0,
       live:new Set(),measure:window.ResizeObserver && new window.ResizeObserver(measure)};
     if (view.read) {
       const current=view;
@@ -1035,8 +1368,56 @@ function continuousGrid(grid) {
     if (!view?.rows.length) return 0;
     return view.rows[readingRow(grid.scrollTop || 0)].first;
   }
-  function observeExamples() {
-    if (!view) inlineView=gridThumbnails.observe(grid);
+  function anchor() {
+    if (!view?.rows.length || !grid.scrollTop) return {start:0,offset:0};
+    const row=view.rows[readingRow(grid.scrollTop)];
+    return {start:row.first,offset:row.top-grid.scrollTop};
   }
-  return {show,clear,index,observeExamples,resize:()=>schedule(true)};
+  function observeExamples() {
+    if (!inlineView && (!view || view.existing)) inlineView=gridThumbnails.observe(grid);
+  }
+
+  // The small standalone word pickers keep their original DOM and image
+  // observers. Read row positions only on layout, never during scrolling.
+  function measureSections() {
+    const base=grid.getBoundingClientRect().top+grid.clientTop-grid.scrollTop;
+    view.height=grid.clientHeight;
+    view.max=Math.max(0,grid.scrollHeight-view.height);
+    view.rows=[];
+    let count=0;
+    for (const group of view.sections) {
+      group.top=Math.max(0,group.heading.getBoundingClientRect().top-base);
+      group.start=count;
+      let row;
+      for (const el of group.list.children) {
+        const rect=el.getBoundingClientRect();
+        if (!rect.height) continue;
+        const top=rect.top-base;
+        if (!row || Math.abs(row.top-top)>.5) {
+          row={group,first:count,top,size:rect.height};
+          view.rows.push(row);
+        }
+        row.until=++count;
+      }
+      group.total=count-group.start;
+    }
+    updateTrack();
+  }
+  function observeSections() {
+    if (view) return;
+    const sections=[];
+    for (const el of grid.querySelectorAll(".word-group")) {
+      const heading=el.querySelector("h3"), list=el.querySelector(".word-list");
+      if (!heading || !list?.children.length) continue;
+      const title=Array.from(heading.childNodes,n=>n.textContent.trim()).filter(Boolean).join(" · ");
+      sections.push({el,heading,list,title});
+    }
+    if (!sections.length) return;
+    grid.classList.add("flow-grid");
+    const measure=window.ResizeObserver && new window.ResizeObserver(()=>schedule(true));
+    view={existing:true,sections,rows:[],live:new Set(),measure,head:0,paddingTop:0};
+    if (measure) for (const el of grid.children) measure.observe(el);
+    layout();
+  }
+  return {show,clear,index,anchor,reveal,observeExamples,observeSections,resize:()=>schedule(true)};
 }

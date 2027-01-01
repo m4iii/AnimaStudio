@@ -7,7 +7,7 @@ const catalogSort = (() => {
   const menu = get("sortMenu");
   const fields = {
     relevance:{label:"相关性",icon:"search"},
-    catalog:{label:"默认顺序",icon:"grid"},
+    catalog:{label:"按分类",icon:"grid"},
     works:{label:"作品数",icon:"images",asc:"从少到多",desc:"从多到少"},
     rating:{label:"评分",icon:"star",asc:"从低到高",desc:"从高到低"},
     name:{label:"名称",icon:"text",asc:"A → Z",desc:"Z → A"},
@@ -15,7 +15,7 @@ const catalogSort = (() => {
     favorite:{label:"收藏状态",icon:"heart",asc:"未收藏优先",desc:"已收藏优先"},
     random:{label:"随机浏览",icon:"shuffle"}
   };
-  const key = ()=>"anima.catalog.sort.v1."+state.activeGroup;
+  const key = ()=>"anima.catalog.sort.v1."+catalogSortKey();
   const cache = new Map();
   const preferences = () => {
     if (!cache.has(key())) {
@@ -185,5 +185,5 @@ const catalogSort = (() => {
     window.addEventListener("blur",()=>close());
   }
 
-  return {init,sync,reset};
+  return {init,sync,reset,choose};
 })();

@@ -22,7 +22,7 @@ const studioDraft = (() => {
     const draft = captureDraft();
     draft.randomExtra = els.randomExtraInput.value;
     if (!draft.tags.length && !draft.extra && !draft.randomExtra && !draft.edited &&
-        draft.prefix === state.defaultPrefix && draft.negative === undefined && !draft.r18.negative.length) return "";
+        draft.prefix === state.defaultPrefix && draft.negative === undefined && !draft.r18.negative.length && !draft.outfit) return "";
     draft.tags = draft.tags.map(({id,type,name,name_zh,raw,source,source_id,source_group})=>({
       id,type:type || "tag",name:name || raw,name_zh,raw:raw || name,source,source_id,source_group
     }));
@@ -70,8 +70,10 @@ const studioDraft = (() => {
     else lastWarning = "";
   }
 
+  let onChange;
   function schedule() {
     if (!ready) return;
+    onChange?.();
     clearTimeout(timer);
     timer = setTimeout(save,150);
   }
@@ -113,5 +115,5 @@ const studioDraft = (() => {
     window.addEventListener("pagehide",save);
   }
 
-  return {start,schedule};
+  return {start,schedule,onChange(fn){onChange=fn;}};
 })();

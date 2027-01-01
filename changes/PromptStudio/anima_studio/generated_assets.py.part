@@ -4,8 +4,14 @@ import os
 @@ANIMA_BASE 2 3
 import stat
 @@ANIMA_BASE 3 5
+from tempfile import NamedTemporaryFile
 from threading import RLock
-@@ANIMA_BASE 5 12
+from zipfile import ZIP_STORED, ZipFile
+@@ANIMA_BASE 5 8
+from . import gallery_previews
+@@ANIMA_BASE 8 9
+from .prompting import _conflict_key, _fields
+@@ANIMA_BASE 9 12
 RUN_NAME = re.compile(r"[0-9]{8}-[0-9]{6}-[a-zA-Z0-9_-]{1,180}")
 
 
@@ -21,6 +27,20 @@ def run_revision(files):
     return hashlib.sha256(json.dumps(snapshot).encode("utf8")).hexdigest()
 
 
+def output_key(prompt, workflow, images):
+    """A repeated ComfyUI output is a candidate only. Verify its bytes too."""
+    seed = workflow.get("seed") if isinstance(workflow, dict) else None
+    if (not str(seed).isdigit() or not isinstance(prompt, str) or not prompt
+            or not isinstance(images, list) or not images):
+        return None
+    sources = []
+    for image in images:
+        if not isinstance(image, dict) or image.get("type") != "output" or not image.get("filename"):
+            return None
+        sources.append((str(image.get("subfolder", "")), str(image["filename"])))
+    return str(seed), hashlib.sha256(prompt.encode("utf-8")).digest(), tuple(sources)
+
+
 def check_deletable(path):
     attrs = path.lstat()
     if (getattr(attrs, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_READONLY or
@@ -29,6 +49,9 @@ def check_deletable(path):
 @@ANIMA_BASE 12 18
         self.gallery_lock = RLock()
         self._search_index = {}
+        self._time_index = {}
+        self._last_output = None
+        self._image_digests = {}
 @@ANIMA_BASE 18 22
     def gallery_dir(self, trash=False):
         gallery = self.root_dir()
@@ -37,7 +60,78 @@ def check_deletable(path):
             raise ValueError("图库路径无效，未操作文件。")
         return root
 
-    def _checked_run(self, root, item):
+    def _favorites_path(self):
+        gallery = self.gallery_dir()
+        path = gallery.with_name(gallery.name + "Favorites.json")
+        if path.is_symlink() or (path.exists() and (linked(path) or not path.is_file())):
+            raise ValueError("图库收藏文件路径无效。")
+        return path
+
+    def favorite_names(self):
+        # A separate index keeps the generation metadata, revision and images intact.
+        with self.gallery_lock:
+            path = self._favorites_path()
+            if not path.exists():
+                return []
+            names = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(names, list) or not all(isinstance(s, str) and RUN_NAME.fullmatch(s) for s in names):
+                raise ValueError("图库收藏记录格式无效。")
+            return names
+
+    def set_favorites(self, names, favorite):
+        if (type(favorite) is not bool or not isinstance(names, list) or not names
+                or not all(isinstance(s, str) and RUN_NAME.fullmatch(s) for s in names)):
+            raise ValueError("无效的收藏记录。")
+        with self.gallery_lock:
+            root = self.gallery_dir()
+            previous = set(self.favorite_names())
+            updated = previous.copy()
+            if favorite:
+                for name in set(names):
+                    folder = root / name
+                    if folder.is_dir() and not linked(folder) and (folder / "metadata.json").is_file():
+                        updated.add(name)
+            else:
+                updated.difference_update(names)
+            if updated != previous:
+                path = self._favorites_path()
+                # Replace only after the new index has been written successfully.
+                tmp = NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf-8", delete=False)
+                try:
+                    with tmp:
+                        json.dump(sorted(updated), tmp)
+                    os.replace(tmp.name, path)
+                finally:
+                    Path(tmp.name).unlink(missing_ok=True)
+            return sorted(updated)
+
+    def gallery_image(self, asset_path, trash=False):
+        # Resolve exactly one Studio record and one existing image. Never pass
+        # absolute paths, metadata paths or links supplied by a client to Explorer.
+        parts = asset_path.split("/") if isinstance(asset_path, str) else []
+        if (len(parts) != 2 or not RUN_NAME.fullmatch(parts[0])
+                or any(c in parts[1] for c in "\\:\0")
+                or Path(parts[1]).suffix.lower() not in IMAGE_EXTENSIONS):
+            raise ValueError("无效的图库图片。")
+        folder = self.gallery_dir(trash) / parts[0]
+        path = folder / parts[1]
+        if (not folder.is_dir() or linked(folder) or not path.is_file()
+                or linked(path) or path.resolve(strict=True) != path):
+            raise ValueError("图片已移动或不存在，请刷新图库。")
+        return path
+
+    def get_run(self, name, trash=False):
+        with self.gallery_lock:
+            if not isinstance(name, str) or not RUN_NAME.fullmatch(name):
+                raise ValueError("图库记录编号无效")
+            root = self.gallery_dir(trash)
+            folder = root / name
+            if (not folder.is_dir() or linked(folder) or folder.resolve(strict=True) != folder
+                    or not (folder / "metadata.json").is_file() or linked(folder / "metadata.json")):
+                raise ValueError("作品已移动或不存在")
+            return self._run_payload(folder, root)
+
+    def _checked_files(self, root, item):
         if not isinstance(item,dict) or not isinstance(item.get("name"),str) or not RUN_NAME.fullmatch(item["name"]):
             raise ValueError("图库记录编号无效。")
         folder = root/item["name"]
@@ -49,7 +143,36 @@ def check_deletable(path):
         metadata = folder/"metadata.json"
         if not metadata.is_file() or run_revision(files) != item.get("revision"):
             raise ValueError("作品已变更，请重新选择。")
-        info = read_json(metadata)
+        return folder, files
+
+    def archive_images(self, output, items, *, trash=False):
+        # Check the entire selection, including other pages, before copying bytes.
+        # Resolve files from Studio records only. Never accept a client file list.
+        with self.gallery_lock:
+            root = self.gallery_dir(trash)
+            folders = set()
+            photos = []
+            for item in items:
+                folder, files = self._checked_files(root, item)
+                if folder in folders:
+                    raise ValueError("同一作品被重复选择。")
+                folders.add(folder)
+                images = sorted(p for p in files if p.suffix.lower() in IMAGE_EXTENSIONS)
+                if not images:
+                    raise ValueError("作品没有可下载的图片，请刷新图库后重新选择。")
+                photos.extend(images)
+
+        # Avoid blocking gallery browsing while writing a large archive. Originals
+        # are already compressed. A sequence number keeps identical names distinct.
+        with ZipFile(output, "w", compression=ZIP_STORED, strict_timestamps=False) as archive:
+            for index, image in enumerate(photos, 1):
+                path = self.gallery_image(image.relative_to(root).as_posix(), trash)
+                archive.write(path, arcname=f"{index:03d}-{path.name}")
+        output.seek(0)
+
+    def _checked_run(self, root, item):
+        folder, files = self._checked_files(root, item)
+        info = read_json(folder/"metadata.json")
         if not isinstance(info,dict) or not isinstance(info.get("saved_images"),list) or not info.get("created_at"):
             raise ValueError("工作台记录不完整，已取消操作。")
         saved = {}
@@ -130,9 +253,13 @@ def check_deletable(path):
                     if target.exists() or target.is_symlink() or target.resolve() != target:
                         raise ValueError("图库中已有同名记录，已取消恢复。")
                 destination.mkdir(exist_ok=True)
-                for folder, _, _ in records:
+                for folder, files, _ in records:
                     os.rename(folder,destination/folder.name)
+                    for path in files:
+                        if path.suffix.lower() in IMAGE_EXTENSIONS:
+                            gallery_previews.discard(path)
                     self._search_index.pop(folder, None)
+                    self._time_index.pop(folder, None)
                 return {"count":len(records)}
             paths = self._originals(records) if originals else set()
             for path in paths:
@@ -147,10 +274,18 @@ def check_deletable(path):
             for folder, files, _ in records:
                 for path in sorted(files,key=lambda p:p.name=="metadata.json"):
                     path.unlink()
+                    if path.suffix.lower() in IMAGE_EXTENSIONS:
+                        gallery_previews.discard(path)
                 folder.rmdir()
                 self._search_index.pop(folder, None)
+                self._time_index.pop(folder, None)
             for path in paths:
                 path.unlink()
+            if not trash:
+                try:
+                    self.set_favorites([folder.name for folder, _, _ in records], False)
+                except (OSError, ValueError):
+                    self.log.error("Could not prune removed works from gallery favorites.")
             return {"count":len(records),"originals":len(paths)}
 
     def trash_count(self):
@@ -160,32 +295,192 @@ def check_deletable(path):
                 return 0
             return sum(1 for p in root.iterdir() if RUN_NAME.fullmatch(p.name) and p.is_dir() and not linked(p))
 
-    def list_runs(self, *, limit=100, query="", page=1, page_size=None, trash=False):
-        with self.gallery_lock:
-            return self._list_runs(self.gallery_dir(trash),limit,query,page,page_size)
+    def _verified_output(self, folder, key):
+        """Only complete, local runs qualify for cache reuse. Never follow saved paths."""
+        try:
+            if linked(folder) or linked(folder / "metadata.json"):
+                return None
+            metadata = read_json(folder / "metadata.json")
+            saved = metadata.get("saved_images") or []
+            if not saved or metadata.get("errors") or not all(isinstance(img, dict) for img in saved):
+                return None
+            if output_key(metadata.get("final_prompt"), metadata.get("workflow"),
+                          [img.get("source") for img in saved]) != key:
+                return None
+            photos = {p.name for p in folder.iterdir() if p.suffix.lower() in IMAGE_EXTENSIONS}
+            if len(photos) != len(saved) or any(item.get("filename") not in photos for item in saved):
+                return None
+            hashes = []
+            for item in saved:
+                path = self.gallery_image(item.get("asset_path"))
+                if path.parent != folder or path.name != item.get("filename"):
+                    return None
+                attrs = path.stat()
+                if attrs.st_size == 0:
+                    return None
+                version = attrs.st_size, attrs.st_mtime_ns, attrs.st_ino
+                cached = self._image_digests.get(path)
+                if not cached or cached[0] != version:
+                    with path.open("rb") as image:
+                        digest = hashlib.file_digest(image, "sha256").digest()
+                    self._image_digests[path] = version, digest
+                hashes.append(self._image_digests[path][1])
+            return tuple(hashes), saved
+        except (OSError, ValueError, TypeError):
+            return None
 
-    def _list_runs(self, output_dir, limit, query, page, page_size):
-@@ANIMA_BASE 24 35
+    def _unique_outputs(self, folders):
+        # Only read actual image content for a repeated source, prompt and seed.
+        groups = {}
+        for folder in folders:
+            key = self._time_index[folder][2]
+            if key:
+                groups.setdefault(key, []).append(folder)
+        hidden = set()
+        for key, candidates in groups.items():
+            if len(candidates) < 2:
+                continue
+            seen = set()
+            for folder in sorted(candidates, key=lambda p: self._time_index[p][3]):
+                verified = self._verified_output(folder, key)
+                if verified:
+                    if verified[0] in seen:
+                        hidden.add(folder)
+                    seen.add(verified[0])
+        return {p: stamp for p, stamp in folders.items() if p not in hidden}
+
+    def _time_entry(self, folder, folder_stamp, timeline):
+        # Key by creation time, even if a backup or an edit changed the file mtime.
+        meta = folder / "metadata.json"
+        try:
+            attrs = meta.lstat()
+        except FileNotFoundError:
+            attrs = None
+        signature = (folder_stamp, attrs and (attrs.st_mtime_ns, attrs.st_size, attrs.st_ino))
+        cached = self._time_index.get(folder)
+        if cached and cached[0] == signature:
+            entry = cached[1][1]
+            if not timeline or not entry.get("asset_path"):
+                return cached[1]
+            # Replacing file contents in place need not touch the folder.
+            try:
+                stamp = gallery_previews.version(folder.parent / entry["asset_path"])
+                if stamp == entry["version"]:
+                    return cached[1]
+            except FileNotFoundError:
+                pass
+        record = read_json(meta) if attrs and not linked(meta) else {}
+        try:
+            created = datetime.fromisoformat(record.get("created_at")).timestamp()
+        except (TypeError, ValueError, OSError, OverflowError):
+            created = attrs.st_mtime if attrs else folder_stamp / 1e9
+        entry = {"name": folder.name, "created_at": datetime.fromtimestamp(created).isoformat(timespec="seconds")}
+        if RUN_NAME.fullmatch(folder.name):
+            with os.scandir(folder) as files:
+                photos = [f.name for f in files if os.path.splitext(f.name)[1].lower() in IMAGE_EXTENSIONS
+                          and f.is_file(follow_symlinks=False)]
+            # The common single-photo case needs no extra field in the timeline.
+            if len(photos) != 1:
+                entry["image_count"] = len(photos)
+            cover = min(photos, default=None)
+            if cover and not linked(folder / cover):
+                entry["asset_path"] = folder.name + "/" + cover
+                entry["version"] = gallery_previews.version(folder / cover)
+        comfy = record.get("comfyui") or {}
+        key = output_key(record.get("final_prompt"), record.get("workflow"), comfy.get("images")) if isinstance(comfy, dict) else None
+        self._time_index[folder] = signature, (created, entry), key, (created, attrs.st_mtime_ns if attrs else folder_stamp)
+        return created, entry
+
+    def list_runs(self, *, limit=100, query="", page=1, page_size=None, trash=False, timeline=False,
+                  tags=(), tag_options=False, favorites=False):
+        with self.gallery_lock:
+            if favorites and trash:
+                raise ValueError("收藏页不包括旧回收区。")
+            names = self.favorite_names() if favorites else None
+            return self._list_runs(self.gallery_dir(trash),limit,query,page,page_size,timeline,tags,tag_options,
+                                   set(names) if names is not None else None)
+
+    def _list_runs(self, output_dir, limit, query, page, page_size, timeline, tags, tag_options, favorites=None):
+@@ANIMA_BASE 24 26
+                **({"timeline": []} if timeline else {}),
+                **({"tag_options": []} if tag_options else {}),
+@@ANIMA_BASE 26 35
         # Search and pagination share one ordered catalogue. Only materialise
         # images, safe paths and delete revisions for the visible window.
-        folders = [p for p in output_dir.iterdir() if p.is_dir() and not linked(p)]
-        if query:
-            folders = [p for p in folders if query in self._search_text(p)]
-        folders.sort(key=dir_sort_time, reverse=True)
+        folders = {}
+        with os.scandir(output_dir) as listing:
+            for f in listing:
+                if not f.is_dir(follow_symlinks=False):
+                    continue
+                attrs = f.stat(follow_symlinks=False)
+                if not getattr(attrs, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+                    folders[output_dir / f.name] = attrs.st_mtime_ns
+        for cache in (self._time_index, self._search_index):
+            for old in tuple(cache):
+                if old.parent == output_dir and old not in folders:
+                    del cache[old]
+        for path in tuple(self._image_digests):
+            if path.parent.parent == output_dir and path.parent not in folders:
+                del self._image_digests[path]
+        if favorites is not None:
+            folders = {p: stamp for p, stamp in folders.items() if p.name in favorites}
+        index = {p: self._time_entry(p, stamp, timeline) for p, stamp in folders.items()}
+        if output_dir == self.gallery_dir():
+            folders = self._unique_outputs(folders)
+        required = {_conflict_key(tag) for tag in tags if tag.strip()}
+        options = {}
+        if query or required or tag_options:
+            matches = {}
+            for folder, stamp in folders.items():
+                text, words = self._search_entry(folder)
+                if required and any(key not in words for key in required):
+                    continue
+                # Suggestions follow the confirmed chips. The user can replace
+                # a free-text query without losing alternatives to that query.
+                if tag_options:
+                    for word, zh in words.items():
+                        if word in required:
+                            continue
+                        if word not in options:
+                            options[word] = dict(value=word, zh=zh, count=1)
+                        else:
+                            item = options[word]
+                            item["count"] += 1
+                            if not item["zh"] and zh:
+                                item["zh"] = zh
+                if not query or query in text:
+                    matches[folder] = stamp
+            folders = matches
+        folders = sorted(folders, key=lambda p: (index[p][0], p.name), reverse=True)
 @@ANIMA_BASE 43 45
         total = len(folders)
 @@ANIMA_BASE 46 50
         runs = [self._run_payload(p, output_dir) for p in folders[start:end]]
-        for run in runs:
+        for folder, run in zip(folders[start:end], runs):
+            # NTFS directory timestamps can lag a file addition. Reconcile
+            # visible records with the image list already read for this page.
+            entry = index[folder][1]
+            if len(run["images"]) != 1:
+                entry["image_count"] = len(run["images"])
+            else:
+                entry.pop("image_count", None)
             comfy = run["metadata"]["comfyui"]
             saved = getattr(self.log,"timings",{}).get(comfy.get("prompt_id"))
             if saved and not comfy.get("timing"):
                 comfy["timing"] = saved
 @@ANIMA_BASE 50 51
+            **({"timeline": [index[p][1] for p in folders], "outputs_deduplicated": True} if timeline else {}),
+            **({"tag_options": list(options.values())} if tag_options else {}),
             "items": runs,
 @@ANIMA_BASE 52 59
     def save_run(self, *, final_prompt, mode, selected_tags, workflow_path, comfy_payload, label="selected", tags=None, image_size=None, sampling=None, workflow=None, prompt_parts=None, workflow_graph=None, random_plan=None):
-@@ANIMA_BASE 60 80
+        # Collect outside the gallery lock. Do not publish a folder until the
+        # output is known, so a cache hit never enters the timeline.
+        files = []
+@@ANIMA_BASE 62 63
+@@ANIMA_BASE 67 69
+                files.append(self._read_image(index, image))
+@@ANIMA_BASE 70 80
             "prompt_parts": prompt_parts or {},
 @@ANIMA_BASE 80 85
             # The shared generated workflow file is overwritten on the next run.
@@ -193,13 +488,68 @@ def check_deletable(path):
             "workflow_graph": workflow_graph,
 @@ANIMA_BASE 85 89
                 "timing": comfy_payload.get("timing") or {},
-@@ANIMA_BASE 89 94
+@@ANIMA_BASE 89 91
+            "saved_images": [],
+@@ANIMA_BASE 92 94
         if random_plan is not None:
             metadata["random_plan"] = random_plan
-@@ANIMA_BASE 94 130
-            "asset_path": f"{run_dir.name}/{target.name}",
-@@ANIMA_BASE 130 150
-    def _search_text(self, run_dir):
+        with self.gallery_lock:
+            return self._commit_run(metadata, files)
+
+    def _commit_run(self, metadata, files):
+        comfy = metadata["comfyui"]
+        errors = metadata["errors"]
+        key = None if errors else output_key(metadata["final_prompt"], metadata["workflow"], comfy["images"])
+        if key:
+            root = self.gallery_dir()
+            candidates = [p for p, entry in self._time_index.items() if entry[2] == key and p.parent == root]
+            candidates.sort(key=lambda p: self._time_index[p][3])
+            if self._last_output and self._last_output[0] == key:
+                candidates.append(self._last_output[1])
+            elif not self._last_output and not candidates and root.exists():
+                # The first job after restart can precede the first gallery read.
+                latest = max((p for p in root.iterdir() if RUN_NAME.fullmatch(p.name) and p.is_dir() and not linked(p)),
+                             key=lambda p: p.stat().st_mtime_ns, default=None)
+                if latest:
+                    candidates.append(latest)
+            incoming = None
+            for folder in dict.fromkeys(candidates):
+                verified = self._verified_output(folder, key)
+                if not verified:
+                    continue
+                if incoming is None:
+                    incoming = tuple(hashlib.sha256(content).digest() for _, content in files)
+                if verified[0] == incoming:
+                    self._last_output = key, folder
+                    self.log.info("Reused cached generation output.", path=relative_to_project(folder))
+                    return dict(dir=relative_to_project(folder), prompt=relative_to_project(folder/"prompt.txt"),
+                                metadata=relative_to_project(folder/"metadata.json"), images=verified[1],
+                                errors=[], reused=True)
+        run_dir = self._create_run_dir(metadata["label"], comfy.get("prompt_id"))
+        prompt_path = run_dir / "prompt.txt"
+        prompt_path.write_text(metadata["final_prompt"] or "", encoding="utf-8")
+        saved_images = metadata["saved_images"]
+        for info, content in files:
+            target = run_dir / info["filename"]
+            try:
+                target.write_bytes(content)
+                saved_images.append(dict(info, path=relative_to_project(target), asset_path=f"{run_dir.name}/{target.name}"))
+            except OSError as exc:
+                error = {"image": info["source"], "error": str(exc)}
+                errors.append(error)
+                self.log.error("Failed to save generated image.", **error)
+@@ANIMA_BASE 94 96
+        if key and not errors:
+            self._last_output = key, run_dir.resolve()
+@@ANIMA_BASE 96 111
+    def _read_image(self, index, image):
+@@ANIMA_BASE 112 126
+@@ANIMA_BASE 128 129
+            "filename": f"{index:03d}-{filename}",
+@@ANIMA_BASE 131 134
+        }, response.content
+@@ANIMA_BASE 135 150
+    def _search_entry(self, run_dir):
         signature = []
         for name in ("metadata.json", "prompt.txt"):
             try:
@@ -211,7 +561,8 @@ def check_deletable(path):
         if cached and cached[0] == signature:
             return cached[1]
         record, prompt = self._read_record(run_dir)
-        value = searchable_run_text(dict(record, name=run_dir.name, final_prompt=prompt))
+        value = (searchable_run_text(dict(record, name=run_dir.name, final_prompt=prompt)),
+                 gallery_search_tags(record, prompt))
         if len(self._search_index) >= 8192:
             self._search_index.pop(next(iter(self._search_index)))
         self._search_index[run_dir] = signature, value
@@ -225,7 +576,10 @@ def check_deletable(path):
     def _run_payload(self, run_dir, output_dir):
         metadata, prompt = self._read_record(run_dir)
         prompt_path = run_dir / "prompt.txt"
-@@ANIMA_BASE 157 165
+@@ANIMA_BASE 157 158
+        for image in images:
+            image["preview_version"] = gallery_previews.version(output_dir / image["asset_path"])
+@@ANIMA_BASE 158 165
             "prompt_parts": metadata.get("prompt_parts") or {},
 @@ANIMA_BASE 165 174
             "random_plan": metadata.get("random_plan") or {},
@@ -236,7 +590,44 @@ def check_deletable(path):
         return value if isinstance(value, dict) else {}
 @@ANIMA_BASE 261 291
             "name_zh": tag.get("name_zh") or "",
-@@ANIMA_BASE 291 306
+@@ANIMA_BASE 291 296
+
+
+def gallery_search_tags(record, prompt):
+    """Use the saved chips and final positive prompt, counting a tag once per work."""
+    words = {}
+    def add(text, label=""):
+        if not isinstance(text, str):
+            return
+        parts = [part for _, part in _fields(text) if part.strip()]
+        for part in parts:
+            key = _conflict_key(part)
+            if key:
+                words.setdefault(key, "")
+                if label and len(parts) == 1 and isinstance(label, str):
+                    words[key] = label
+    add(prompt)
+    saved = record.get("selected_tags") or []
+    for tag in ([saved] if isinstance(saved, str) else saved):
+        if isinstance(tag, dict):
+            add(tag.get("raw") or tag.get("name"), tag.get("name_zh"))
+        else:
+            add(tag)
+    for tag in record.get("tags") or []:
+        if not isinstance(tag, dict):
+            continue
+        raw = tag.get("raw") or tag.get("name")
+        if not saved or (isinstance(raw, str) and _conflict_key(raw) in words):
+            add(raw, tag.get("name_zh"))
+        labels = tag.get("tooltip_zh")
+        if not isinstance(labels, dict):
+            continue
+        for word, zh in labels.items():
+            key = _conflict_key(word)
+            if key in words and not words[key] and isinstance(zh, str):
+                words[key] = zh
+    return words
+@@ANIMA_BASE 296 306
         (run.get("workflow") or {}).get("seed", ""),
         *[item.get("name", "") for item in (run.get("workflow") or {}).get("loras") or [] if isinstance(item, dict)],
         *[item.get("name_zh", "") for item in run.get("tags") or [] if isinstance(item, dict)],

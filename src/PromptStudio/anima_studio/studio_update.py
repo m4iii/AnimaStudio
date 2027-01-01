@@ -324,6 +324,11 @@ def serve(app, host, port, root):
                 raise RuntimeError("升级后自检失败")
             page.close()
     with make_server(host,port,app,threaded=True) as server:
+        # Only the process that owns the listener may restore and dispatch work.
+        # Building a Flask app for a preview or a test must never open a live queue.
+        queue = app.extensions.get("studio_queue")
+        if queue is not None:
+            queue.open_store(root / "Runtime" / "studio-queue")
         if host=="127.0.0.1":
             app.extensions["studio_restart"]=(server.server_port,server.shutdown)
         if instance and job_path:
@@ -338,7 +343,11 @@ def serve(app, host, port, root):
                     time.sleep(.25)
                 server.shutdown()
             threading.Thread(target=watchdog,daemon=True).start()
-        server.serve_forever(poll_interval=.1)
+        try:
+            server.serve_forever(poll_interval=.1)
+        finally:
+            if queue is not None:
+                queue.close_store()
 
 
 if __name__ == "__main__":

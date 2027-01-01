@@ -306,7 +306,7 @@ def dependencies(root,wheels):
     subprocess.run([*pip,"install","--no-index","--only-binary=:all:","--no-cache-dir","--find-links",wheels,
                     "-r",req],env=env,check=True)
     subprocess.run([*pip,"check"],env=env,check=True)
-    subprocess.run([exe,"-I","-c","import flask, requests, websocket"],env=env,check=True)
+    subprocess.run([exe,"-I","-c","import flask, requests, websocket, PIL.Image"],env=env,check=True)
     print("启动 Studio",root/"Start_Studio.cmd")
 
 

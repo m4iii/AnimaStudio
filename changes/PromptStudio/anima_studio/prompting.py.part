@@ -31,9 +31,24 @@ def _conflict_key(word):
     return key
 
 
-def effective_prompt(positive, negative):
-    """Apply negative choices at the output boundary, leaving the picks intact."""
+def has_r18_pick(tags, active):
+    """Only an explicit positive library pick counts, never a matching free-text word."""
+    for tag in tags or ():
+        if tag.get("source_group") != "r18" and not str(tag.get("id", "")).startswith("r18-"):
+            continue
+        key = _conflict_key(tag.get("raw") or tag.get("name") or "")
+        if key and key != "safe" and key in active:
+            return True
+    return False
+
+
+def effective_prompt(positive, negative, tags=()):
+    """Mask excluded words in the output only. Keep the source and negative prompt intact."""
     blocked = {_conflict_key(word) for _, word in _fields(negative or "") if word.strip()}
+    if tags and "safe" not in blocked:
+        active = {_conflict_key(word) for _, word in _fields(positive)} - blocked
+        if "safe" in active and has_r18_pick(tags, active):
+            blocked.add("safe")
     if not blocked:
         return positive
     kept, changed = [], False

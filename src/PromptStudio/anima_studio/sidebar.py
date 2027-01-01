@@ -100,12 +100,13 @@ def sidebar_fields(group, facets, items):
     return result
 
 
-BROWSE_GROUPS = frozenset((*TRAITS, "artist", "action"))
+BROWSE_GROUPS = frozenset((*TRAITS, "artist", "character", "action"))
 
 
 class Sidebar:
     """Small membership index for counts when replacing a single choice."""
     def __init__(self, group, facets, items):
+        self.group = group
         self.fields = sidebar_fields(group, facets, items)
         self.all = (1 << len(items)) - 1
         self.masks = {}
@@ -136,6 +137,10 @@ class Sidebar:
                 key = self.keys.get((field, value))
                 if key:
                     chosen[key].append(self.masks[key][value])
+                elif self.group == "character" and field in self.masks:
+                    # Character options are fully indexed. An unknown value in a
+                    # saved OR selection matches no cards but must not veto the rest.
+                    chosen[field].append(0)
                 else:
                     others[field].add(value)
         candidates = base(others)

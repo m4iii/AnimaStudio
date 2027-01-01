@@ -17,6 +17,18 @@ CONTACT = "亲密动作 (Intimacy)"
 # Keep nearby movements together even when the library grows.
 ORDER = (STAND, SIT, LIE, TORSO, ARM, GESTURE, LEG, DAILY, WEAR, PROP, DUO, POSE, CONTACT)
 
+# The sidebar, word directory and scroll rail use these same parent sections.
+BROWSE_SECTIONS = (
+    ("基础姿势", "Basic poses", (SIT, LIE, TORSO)),
+    ("手势", "Hand gestures", (GESTURE,)),
+    ("手臂姿势", "Arm poses", (ARM,)),
+    ("腿部姿势与移动", "Legs and motion", (LEG, STAND)),
+    ("日常行为", "Daily actions", (DAILY, WEAR)),
+    ("物体互动", "Object interaction", (PROP,)),
+    ("多人互动", "Interaction", (DUO, CONTACT)),
+    ("招牌动作", "Signature poses", (POSE,)),
+)
+
 # Match the subject of the action first. A prop held by someone differs
 # from holding someone's hand. A named sign differs from a hand position.
 _BY_SOURCE = {

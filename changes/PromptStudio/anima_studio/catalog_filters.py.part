@@ -11,13 +11,13 @@ SORT_FIELDS = {
     "favorite": (("favorite-desc", "收藏优先"), ("favorite-asc", "未收藏优先")),
     "id": (("id-desc", "收录从新到旧"), ("id-asc", "收录从旧到新")),
     "random": (("random", "随机浏览"),),
-    "catalog": (("catalog", "默认顺序"),),
+    "catalog": (("catalog", "按分类"),),
 }
 @@ANIMA_BASE 3 4
     "artist": ("works", "rating", "name", "favorite", "random"),
-    "character": ("works", "name", "favorite", "random"),
+    "character": ("catalog", "works", "name", "favorite", "random"),
     "all": ("catalog", "name", "favorite", "random"),
-    **{group: ("id", "name", "favorite", "random") for group in ("clothing", "scene", "action")},
+    **{group: ("catalog", "id", "name", "favorite", "random") for group in ("clothing", "scene", "action")},
 @@ANIMA_BASE 38 41
     "artist": [
         {"id": "render", "label": "画面表现"},

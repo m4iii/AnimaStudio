@@ -1,4 +1,8 @@
-@@ANIMA_BASE 0 6
+@@ANIMA_BASE 0 1
+from tempfile import TemporaryFile
+
+from flask import Flask, jsonify, request, send_file, send_from_directory, Response, stream_with_context
+@@ANIMA_BASE 3 6
 @@ANIMA_BASE 7 8
 from .image_cache import ImageCache, read_metadata
 from .preview_batch import ScrubIndex, preview_batch
@@ -68,7 +72,7 @@ WORD_EXAMPLES = {
 
     @app.post("/api/preview-batch")
     def local_previews():
-        return preview_batch(request.get_json().get("paths"), image_cache, tags)
+        return preview_batch(request.get_json().get("paths"), image_cache, tags, generated_assets)
 
     @app.get("/api/grid-atlas/<name>")
     def grid_atlas(name):
@@ -128,6 +132,9 @@ WORD_EXAMPLES = {
 
     @app.before_request
     def local_requests():
+        if request.blueprint == "studio_mcp":
+            # Its endpoint enforces loopback, origin, JSON size and RPC errors.
+            return
         if request.host.split(":")[0] not in ("127.0.0.1", "localhost"):
             return jsonify(error="Local clients only"), 403
         if request.method == "POST":
@@ -155,16 +162,32 @@ WORD_EXAMPLES = {
             return jsonify(generation.preview(request.get_json()))
         except (ValueError, TypeError, KeyError) as exc:
             return jsonify(ok=False, error=str(exc)), 400
-@@ANIMA_BASE 85 93
+@@ANIMA_BASE 85 90
+    def gallery_favorites():
+        try:
+            return generated_assets.favorite_names()
+        except (OSError, ValueError):
+            # A broken personal index must not prevent normal browsing or generation.
+            return None
+
+@@ANIMA_BASE 90 93
+        payload["gallery_favorites"] = gallery_favorites()
         payload["task_tracking"] = True
+        payload["result_feed"] = True
         payload["task_cancellation"] = True
+        payload["task_queue"] = True
+        payload["task_queue_events"] = True
+        payload["task_queue_prompts"] = True
+        payload["task_queue_preview_edit"] = True
+        payload["task_queue_move"] = True
+        payload["task_queue_cancel_many"] = True
         payload["active_tasks"] = active_tasks()
         payload.update(generation.editor_defaults())
 @@ANIMA_BASE 99 101
 
     @app.get("/api/prompt-labels")
     def prompt_labels():
-        return jsonify(terms=tags.prompt_labels)
+        return jsonify(terms=tags.prompt_labels, includes_phrases=True)
 @@ANIMA_BASE 101 106
 
     @app.get("/api/catalog-index")
@@ -190,6 +213,8 @@ WORD_EXAMPLES = {
 @@ANIMA_BASE 106 120
             sidebar=request.args.get("sidebar") == "1",
             grid_slots=scrub_index.slots if request.args.get("rail") == "1" else None,
+            card_order=request.args.get("card_order") == "1",
+            cards_only=request.args.get("cards_only") == "1",
 @@ANIMA_BASE 120 124
     @app.post("/api/artist-library")
     def update_artist_library():
@@ -212,7 +237,8 @@ WORD_EXAMPLES = {
             return jsonify(next(items))
 @@ANIMA_BASE 223 226
 
-    active_tasks, legacy_results = register_tasks(app, generation.items, log)
+    app.extensions["studio_results_gallery"] = generated_assets
+    active_tasks, legacy_results = register_tasks(app, generation.items, log, generation.validate_queue_edit)
 
     def random_items(payload, count):
         if payload.get("submit_to_comfyui"):
@@ -240,17 +266,131 @@ WORD_EXAMPLES = {
                 yield json.dumps({"type": "error", "ok": False, "index": completed + 1,
                                   "error": str(exc)}, ensure_ascii=False) + "\n"
                 return
-@@ANIMA_BASE 314 348
+@@ANIMA_BASE 314 345
+    @app.post("/api/generated/selection-prompts")
+    def selection_prompts():
+        if (request.headers.get("X-Anima-Studio") != "gallery" or
+                request.headers.get("Sec-Fetch-Site", "same-origin") not in {"same-origin", "none"}):
+            return jsonify(error="请从本机图库操作"), 403
+        data = request.get_json()
+        if not isinstance(data, dict) or not isinstance(data.get("trash", False), bool):
+            return jsonify(error="图库参数无效"), 400
+        items = data.get("items")
+        if not isinstance(items, list) or not 1 <= len(items) <= 500:
+            return jsonify(error="请选择 1 至 500 条记录"), 400
+        try:
+            prompts = []
+            for item in items:
+                if not isinstance(item, dict):
+                    raise ValueError
+                row = generated_assets.get_run(item.get("name"), data.get("trash", False))
+                if not row["revision"] or row["revision"] != item.get("revision"):
+                    raise ValueError
+                prompts.append(row["final_prompt"])
+            return jsonify(prompts=prompts)
+        except (OSError, ValueError):
+            return jsonify(error="作品已变化，请重新选择"), 409
+
+    @app.get("/api/generated/record")
+    def gallery_record():
+        try:
+            item = generated_assets.get_run(request.args.get("name"), request.args.get("trash") == "1")
+            return jsonify(ok=True, item=item)
+        except (OSError, ValueError):
+            return jsonify(ok=False, error="图库记录无效或不存在"), 404
+
+@@ANIMA_BASE 345 347
+        favorites = request.args.get("favorites") == "1"
+        if favorites and request.args.get("trash") == "1":
+            return jsonify(ok=False, error="收藏页不包括旧回收区。"), 400
+        try:
             page = generated_assets.list_runs(
+                favorites=favorites,
                 limit=request.args.get("limit", 100),
                 query=request.args.get("q", ""),
                 page=request.args.get("page", 1),
                 page_size=request.args.get("page_size"),
                 trash=request.args.get("trash")=="1",
+                timeline=request.args.get("timeline")=="1",
+                tags=request.args.getlist("tag"),
+                tag_options=request.args.get("tag_options")=="1",
             )
-            tags.localize_gallery(page["items"])
-            return jsonify(ok=True, trash_count=generated_assets.trash_count(), **page)
+            tags.localize_gallery(page["items"], page.get("tag_options"))
+            if "timeline" in page:
+                page["gallery_favorites"] = gallery_favorites()
+            return jsonify(ok=True, archive_available=True, trash_count=generated_assets.trash_count(), **page)
 @@ANIMA_BASE 357 360
+
+    def local_gallery_request():
+        return (request.remote_addr in {"127.0.0.1", "::1"} and
+                request.headers.get("Origin") == request.host_url.rstrip("/") and
+                request.headers.get("Sec-Fetch-Site", "same-origin") == "same-origin" and
+                request.headers.get("X-Anima-Studio") == "gallery")
+
+    @app.post("/api/generated/favorites")
+    def update_gallery_favorites():
+        if not local_gallery_request():
+            return jsonify(ok=False, error="请从本机图库操作。"), 403
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict) or set(body) != {"names", "favorite"}:
+            return jsonify(ok=False, error="请指定作品和收藏状态。"), 400
+        try:
+            names = generated_assets.set_favorites(body["names"], body["favorite"])
+            return jsonify(ok=True, gallery_favorites=names)
+        except (OSError, ValueError):
+            return jsonify(ok=False, error="保存收藏失败，请刷新图库后重试。"), 409
+
+    @app.post("/api/generated/download")
+    def download_gallery():
+        if not local_gallery_request():
+            return jsonify(error="请从本机 Studio 下载图片。"), 403
+        data = request.get_json()
+        items, trash = data.get("items"), data.get("trash", False)
+        if (not isinstance(items, list) or not items or not isinstance(trash, bool)
+                or set(data) - {"items", "trash"}):
+            return jsonify(error="请选择要下载的作品。"), 400
+        try:
+            # send_file owns the handle on success. Closing it removes the
+            # temporary ZIP, including when the browser cancels the transfer.
+            stream = TemporaryFile()
+            try:
+                generated_assets.archive_images(stream, items, trash=trash)
+                response = send_file(stream, mimetype="application/zip", as_attachment=True,
+                                     download_name="AnimaStudio.zip")
+                response.cache_control.no_store = True
+                return response
+            except Exception:
+                stream.close()
+                raise
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 409
+        except OSError as exc:
+            log.error("Gallery download failed.", exc=exc)
+            return jsonify(error="打包失败，请检查图片是否存在以及临时磁盘空间是否充足。"), 503
+
+    @app.post("/api/generated/reveal")
+    def reveal_gallery():
+        if not local_gallery_request():
+            return jsonify(error="请从本机 Studio 打开文件夹。"), 403
+        data = request.get_json()
+        trash = data.get("trash", False)
+        if not isinstance(trash, bool) or set(data) - {"trash", "asset_path"}:
+            return jsonify(error="图库位置无效。"), 400
+        select = "asset_path" in data
+        try:
+            with generated_assets.gallery_lock:
+                if select:
+                    path = generated_assets.gallery_image(data["asset_path"], trash)
+                else:
+                    path = generated_assets.gallery_dir(trash)
+                    if not path.is_dir():
+                        return jsonify(error="当前图库目录尚未创建。"), 404
+                local_controls.show_in_explorer(path, select=select)
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
+        except OSError:
+            return jsonify(error="无法打开文件夹，请刷新图库后重试。"), 503
+        return jsonify(ok=True)
 
     @app.post("/api/generated/<action>")
     def change_gallery(action):
@@ -274,22 +414,46 @@ WORD_EXAMPLES = {
 
     @app.get("/generated-trash/<path:asset_path>")
     def trash_asset(asset_path):
-        from .generated_assets import IMAGE_EXTENSIONS, RUN_NAME, linked
-        parts=asset_path.split("/")
-        if len(parts)!=2 or not RUN_NAME.fullmatch(parts[0]) or any(c in parts[1] for c in ("\\",":")):
-            return "",404
         try:
-            root=generated_assets.gallery_dir(True)
-            path=root/parts[0]/parts[1]
-            if path.suffix.lower() not in IMAGE_EXTENSIONS or not path.is_file() or linked(path.parent) or linked(path):
-                return "",404
-            return send_from_directory(root,asset_path)
+            path=generated_assets.gallery_image(asset_path, trash=True)
+            return send_from_directory(path.parent,path.name)
         except (ValueError,OSError):
             return "",404
-@@ANIMA_BASE 360 369
+@@ANIMA_BASE 360 365
+    @app.get("/compare")
+    def compare_page():
+        return app.send_static_file("compare.html")
+
+    @app.get("/api/compare")
+    def comparison():
+        from .studio_lab import compare, saved_sources
+        if request.headers.get("X-Anima-Studio")!="queue" or request.remote_addr not in ("127.0.0.1","::1"):
+            return jsonify(error="仅供本机查看"),403
+        try:
+            if request.args.get("trace"):
+                data=saved_sources(generated_assets,request.args["trace"])
+            else:
+                data=compare(generated_assets,app.extensions["studio_queue"].records,
+                             names=request.args.getlist("name"),batch_id=request.args.get("batch"),
+                             workspace_id=request.args.get("workspace"),
+                             limit=100,after=max(0,request.args.get("after",0,type=int)))
+            return jsonify(data),200,{"Cache-Control":"no-store"}
+        except (ValueError,OSError):
+            return jsonify(error="请重新选择要对比的作品"),400
+
+    @app.get("/api/performance")
+    def performance():
+        from .performance import report_status
+        if request.headers.get("X-Anima-Studio")!="queue" or request.remote_addr not in ("127.0.0.1","::1"):
+            return jsonify(error="仅供本机查看"),403
+        return jsonify(report_status(app.extensions["studio_queue"].records,config,5)),200,{"Cache-Control":"no-store"}
+
+@@ANIMA_BASE 365 369
     from .lora_hub import register as register_lora_hub
     register_lora_hub(app,tags)
     from .studio_release import register as register_releases
     register_releases(app, active_tasks)
-    register_workspace(app, tags, active_tasks)
-@@ANIMA_BASE 369 372
+    register_workspace(app, tags, active_tasks, config=config)
+    from .studio_mcp import register_mcp
+    register_mcp(app, generation, tags, generated_assets)
+@@ANIMA_BASE 369 370

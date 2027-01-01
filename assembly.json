@@ -27,7 +27,7 @@
       "file": "changes/PromptStudio/app.py.part"
     },
     "PromptStudio/anima_studio/studio_update.py": {
-      "sha256": "f1b75844d750ef0ca4698fe7b51dbde7d948b3a7ec9a6268206d5b2a8aa5de66",
+      "sha256": "4d4e9e514804b196989d22cf8c99aec7254a00fd87718803976b45c401b9b9b6",
       "file": "src/PromptStudio/anima_studio/studio_update.py"
     },
     "PromptStudio/prompt.txt": {
@@ -35,7 +35,7 @@
       "base": "prompt.txt"
     },
     "PromptStudio/static/index.html": {
-      "sha256": "7fe30a71999a74ae03fa71a6b1d7d1c6603426b8a3a14c0caaee4f5a9e2f8f7e",
+      "sha256": "b144c12c9a18216742bd53dcd29584a2f06cef12c4cc8909c34e619c3f4b0bff",
       "lines": "static/index.html",
       "file": "changes/PromptStudio/static/index.html.part"
     },
@@ -44,11 +44,11 @@
       "file": "src/PromptStudio/static/anima.svg"
     },
     "PromptStudio/static/workbench.css": {
-      "sha256": "a096d5cf1c2096d4a680765a86b6612948eac2f696b9a50d2943ffa9e23733c2",
+      "sha256": "88f89c3b820ad596e4dd376bded43d7319fc3eb629f400e56277cd269633fdbc",
       "file": "src/PromptStudio/static/workbench.css"
     },
     "PromptStudio/static/loras.css": {
-      "sha256": "49b5411dfdd1c909bd60fffe01f23157989a3f76fcb0408344946b790f1ec455",
+      "sha256": "a45db731706156fa1b472e5bba6b308240aee57bcc11e1eeeee8b9dcec07cc43",
       "file": "src/PromptStudio/static/loras.css"
     },
     "PromptStudio/static/studio-release.css": {
@@ -60,12 +60,12 @@
       "base": "anima_studio/__init__.py"
     },
     "PromptStudio/anima_studio/anima_tools_catalog.py": {
-      "sha256": "1f9ceecf7e3b582685c7c616741ace2d8de8361037aaf17f208b05ca7cd9f6d3",
+      "sha256": "aebc24353d52eee5d579eb45d87d93bd330c9f886e6e8ac514c9b37d298e4f4a",
       "lines": "anima_studio/anima_tools_catalog.py",
       "file": "changes/PromptStudio/anima_studio/anima_tools_catalog.py.part"
     },
     "PromptStudio/anima_studio/app_factory.py": {
-      "sha256": "1ffb7b94b57b3ca68dc7eb836e2f485529bb9594bbdc1137ef4ef004d8cfd091",
+      "sha256": "226ff8be88171c441af416d2a5c0acc70fa819463291fa7a2cce2d5e2c8dc47b",
       "lines": "anima_studio/app_factory.py",
       "file": "changes/PromptStudio/anima_studio/app_factory.py.part"
     },
@@ -74,7 +74,7 @@
       "file": "src/PromptStudio/anima_studio/artist_library.py"
     },
     "PromptStudio/anima_studio/catalog_filters.py": {
-      "sha256": "6537a426e18feed44f1ea6878628850d0f6a4215287948f7d9f5775ef6ab065a",
+      "sha256": "cc1aafb95ffc377ae475d447aed2180eb0b2ef86dc32e05ad6c1cdea622a8d66",
       "lines": "anima_studio/catalog_filters.py",
       "file": "changes/PromptStudio/anima_studio/catalog_filters.py.part"
     },
@@ -91,7 +91,7 @@
       "file": "src/PromptStudio/anima_studio/civitai_previews.py"
     },
     "PromptStudio/anima_studio/comfyui.py": {
-      "sha256": "7ae9af66b07eef8ded4861db3a0e63d160d0bc0a5ed0f7c4d0d38b7f1ec28d11",
+      "sha256": "a6628d5310a9c2e7900df2e97cb549de099efe1a310e7918bf683ca2f9e5b04e",
       "lines": "anima_studio/comfyui.py",
       "file": "changes/PromptStudio/anima_studio/comfyui.py.part"
     },
@@ -100,12 +100,12 @@
       "base": "anima_studio/config.py"
     },
     "PromptStudio/anima_studio/generated_assets.py": {
-      "sha256": "1ac20391caaf2ed98f5410aa1672996d04558b0980c48ecf67b2bf88176b8b6f",
+      "sha256": "28da6079c671affeaea2552272b2744d8c617eb7ff1a6174ceb513270a120aeb",
       "lines": "anima_studio/generated_assets.py",
       "file": "changes/PromptStudio/anima_studio/generated_assets.py.part"
     },
     "PromptStudio/anima_studio/generation.py": {
-      "sha256": "0ac7b94f743fbe8d51c4e58cbf6a4ea39dfef60e31477e519a43f486c0ae75b6",
+      "sha256": "16e9eaec313259af58b19bc390d0d32d9bedefcd589e417397feda510299ec53",
       "file": "src/PromptStudio/anima_studio/generation.py"
     },
     "PromptStudio/anima_studio/image_cache.py": {
@@ -118,11 +118,11 @@
       "base": "anima_studio/llm.py"
     },
     "PromptStudio/anima_studio/local_controls.py": {
-      "sha256": "8f9e7da1772c676dc2f624dc25c4c3e092d157de2bb202fa5d7d9a393bddba88",
+      "sha256": "ca90920e0a45b6835a044e3f1458e7985e16cd700a395c8f43d8e9206f7b5aac",
       "file": "src/PromptStudio/anima_studio/local_controls.py"
     },
     "PromptStudio/anima_studio/lora_hub.py": {
-      "sha256": "7b9215e38e6654336512c79de7a99af7239eef49fa4ef05689cda45d49626ce0",
+      "sha256": "72f37d40a8c84a049da5522c564e796f17e9c0bab60a008083acdd501cbda56d",
       "file": "src/PromptStudio/anima_studio/lora_hub.py"
     },
     "PromptStudio/anima_studio/mix_actions.py": {
@@ -138,19 +138,19 @@
       "file": "src/PromptStudio/anima_studio/mix_composition.py"
     },
     "PromptStudio/anima_studio/pose_groups.py": {
-      "sha256": "e75981843cd91d4202290f6418b01723ed6e04b79cf2a00d5db8f3f01785c26d",
+      "sha256": "de333be3d7279187c63e2dc012bc8f51c5765e7812ad015e873deef4746b1f84",
       "file": "src/PromptStudio/anima_studio/pose_groups.py"
     },
     "PromptStudio/anima_studio/preview_batch.py": {
-      "sha256": "f82fc9e2df7e40f0506dcb9715ab09da8b71fffae7d7dc3c2840c36c5c3fddc8",
+      "sha256": "23b63c3c991506ffa6c6470e20e585158fe38092a8e420d5368c4bd1553f0c08",
       "file": "src/PromptStudio/anima_studio/preview_batch.py"
     },
     "PromptStudio/anima_studio/prompt_labels.py": {
-      "sha256": "525756b50ac974077444e2aa8cdf0865c47f50c46a2cfe1d507c6d7a8d69b815",
+      "sha256": "646c8242f7126cef32158047948d211b126d97552f2f9e2d4ee5bb8e84e3db55",
       "file": "src/PromptStudio/anima_studio/prompt_labels.py"
     },
     "PromptStudio/anima_studio/prompting.py": {
-      "sha256": "2503f5060bc99a1b6e08f219e9fb88d616548a73645b4454769509414cca5336",
+      "sha256": "dd9333af912d04b32778733a4ab610a7fc6bcba22eb4dda0695e13e00023a66e",
       "lines": "anima_studio/prompting.py",
       "file": "changes/PromptStudio/anima_studio/prompting.py.part"
     },
@@ -160,11 +160,11 @@
       "file": "changes/PromptStudio/anima_studio/run_log.py.part"
     },
     "PromptStudio/anima_studio/sidebar.py": {
-      "sha256": "00c27c45408a22ade98e446bb3c981d07190e3eeec84a32dc646104082536e81",
+      "sha256": "be98ffccc98c8697eaa10dc42b1b9e81bd16c4f39deb93e575a3bfc52cd8d1b3",
       "file": "src/PromptStudio/anima_studio/sidebar.py"
     },
     "PromptStudio/anima_studio/smart_random.py": {
-      "sha256": "1ee8eb8797a609c191dd1f13727f0afa61541b00df2a690189aa61baf5793f26",
+      "sha256": "912d312d88e08e46416e4b32cda39dd864ac49a042ea38d7a506a3731d43f443",
       "file": "src/PromptStudio/anima_studio/smart_random.py"
     },
     "PromptStudio/anima_studio/studio_release.py": {
@@ -172,12 +172,12 @@
       "file": "src/PromptStudio/anima_studio/studio_release.py"
     },
     "PromptStudio/anima_studio/tags.py": {
-      "sha256": "a246c6d9f4d4efde0faf8ea7efa3c0885394343a1819d63a1859d68680569227",
+      "sha256": "d7362dc5b083d6dbf7de0a4264efec7c362a4c474013267b0d3d99e38a8f594b",
       "lines": "anima_studio/tags.py",
       "file": "changes/PromptStudio/anima_studio/tags.py.part"
     },
     "PromptStudio/anima_studio/tasks.py": {
-      "sha256": "a4a92ca4c7bb8847234b61253a36198b114a6f5c4a48352ac53322c9b1af532b",
+      "sha256": "054f367a06db6386d3d746a5e777e5a279e3c9e49cac1a2b354b2dc71f9753e3",
       "file": "src/PromptStudio/anima_studio/tasks.py"
     },
     "PromptStudio/anima_studio/tools_library.py": {
@@ -190,41 +190,41 @@
       "file": "changes/PromptStudio/anima_studio/workflow.py.part"
     },
     "PromptStudio/anima_studio/workspace.py": {
-      "sha256": "e7bec4689381257bc98395038e3d6fa0935dadf34f2f757856df1e35de16a805",
+      "sha256": "0cf4c4086a3fd21fb1c7a92ba57ea745810665da6019d43ac5c2633f71f59fd0",
       "file": "src/PromptStudio/anima_studio/workspace.py"
     },
     "PromptStudio/static/all-materials.js": {
-      "sha256": "e6174ef6f82b740bd2cfd3f07de936a3ac48cd08fd83bb2e6bf7068f45d18f87",
+      "sha256": "d0551758d606c875cdb31dfbf5d8299b341a79d39dbe6f19c893a7c6e54a95cb",
       "file": "src/PromptStudio/static/all-materials.js"
     },
     "PromptStudio/static/app.js": {
-      "sha256": "479a1e7a7db0455d85c2f203375c970a9d0138f198445a75aa17c9dc44396000",
+      "sha256": "8553fa5a2d5e9b33c1cac7640e7895ef8b0ed4a97783854a2229a6333eaa07bb",
       "lines": "static/app.js",
       "file": "changes/PromptStudio/static/app.js.part"
     },
     "PromptStudio/static/artist.js": {
-      "sha256": "ccc830a32bcf1976b45c229502b6c2d5a3a13d842abcfce2497781e0d6f0c133",
+      "sha256": "a52313e32f4c03e0f070d6756e7a99fd3323a52d7b82d166ffc02d763420630d",
       "file": "src/PromptStudio/static/artist.js"
     },
     "PromptStudio/static/browse.js": {
-      "sha256": "d9dffce8f913ebe6fcb7d3945dc9471f34287c062b138193881838ac2a963ee8",
+      "sha256": "8287da92df49c344952c9003c9e4407d7ac5ea4ac953a84ade5bb78e52fd0fb0",
       "file": "src/PromptStudio/static/browse.js"
     },
     "PromptStudio/static/catalog-words.js": {
-      "sha256": "84665535ffb5c95e6a8db6e4278a91e224c2773f659e8a9fe8d6cf607eef209a",
+      "sha256": "8656c8e7701c867ae43c3760a25e6edcba00e5f10ae7570d8b2db74ecc048cdb",
       "file": "src/PromptStudio/static/catalog-words.js"
     },
     "PromptStudio/static/catalog.js": {
-      "sha256": "66b9a5561c826587a69e84510dfcf63c09fb7a483002bd0849c4ce63fe8e6649",
+      "sha256": "490e0fa59a4662a508ccf4eb6a61653384c4919a6740a21c62058aeca3625288",
       "lines": "static/app.js",
       "file": "changes/PromptStudio/static/catalog.js.part"
     },
     "PromptStudio/static/community-filters.js": {
-      "sha256": "2047ed59dd42858ca718256d031b688ddfc6056fa6b332c5e191afdf77b7f281",
+      "sha256": "f993b3e1680b6973c9f501619db2f73c5f21e0ae1fe17f984ff5a5bde7380894",
       "file": "src/PromptStudio/static/community-filters.js"
     },
     "PromptStudio/static/draft.js": {
-      "sha256": "47d4b8d391a6ef48691b73d752169180d333ab576c2916394bace1ee3a04eb6c",
+      "sha256": "c23a919973bdeb2cd31a37c2ee062fdce10a92ecde84bef59bc91db6d629a1cd",
       "file": "src/PromptStudio/static/draft.js"
     },
     "PromptStudio/static/expressions.js": {
@@ -232,45 +232,45 @@
       "file": "src/PromptStudio/static/expressions.js"
     },
     "PromptStudio/static/gallery.js": {
-      "sha256": "22867652abbc5776b11137895135031a4cb5aeffb9253a4f6e98e440f3d5687b",
+      "sha256": "616e705915a1b55c544bae11a41625706a2682bf50d35e2f890e62dea0de4f36",
       "lines": "static/app.js",
       "file": "changes/PromptStudio/static/gallery.js.part"
     },
     "PromptStudio/static/generation.js": {
-      "sha256": "d8d503042d1437743d9ff503b420ec93b21d215e12f1f26196b682121287bcb5",
+      "sha256": "6b9012ed257bcfbe53d3d3755d27a753eb5c56ea1ff6ac59e9283365008893e8",
       "lines": "static/app.js",
       "file": "changes/PromptStudio/static/generation.js.part"
     },
     "PromptStudio/static/local.js": {
-      "sha256": "e87564f374fdc2fc24d7839765851e2c7f1dbfcd49cf8d64ad810a7c35767192",
+      "sha256": "c880e1131b65ef30d673ed5197244ee209d362ef49c4266a308a033bd19b461a",
       "lines": "static/app.js",
       "file": "changes/PromptStudio/static/local.js.part"
     },
     "PromptStudio/static/loras.js": {
-      "sha256": "8d48ee0e2a9be5bf1a1e0fabaeea620b5179147b38a0aed52036cd2ab4e05abe",
+      "sha256": "f8acadabad9bcf4c2e7f0735e2967ca26c447d1761eed89c4e1d2c4e432549f7",
       "file": "src/PromptStudio/static/loras.js"
     },
     "PromptStudio/static/mixer.js": {
-      "sha256": "a8245f5f73234ad1125e61d379ec6ad08950e4e23b9517333069fa3d3712d41f",
+      "sha256": "b4b4a98c6d2a092c9c9965868946d462b6d1dc377ecbb3356033652edb0ce1a6",
       "lines": "static/app.js",
       "file": "changes/PromptStudio/static/mixer.js.part"
     },
     "PromptStudio/static/prompt-editor.js": {
-      "sha256": "7afbdf31fe0c73253753a332e8ca07a775c3d3dbdc19fbeb364977b17a73e5a8",
+      "sha256": "68d936166e6d1033f3a0cf940fb34b80fde2002e0e0b53db7bdd4629455f6c7c",
       "lines": "static/app.js",
       "file": "changes/PromptStudio/static/prompt-editor.js.part"
     },
     "PromptStudio/static/r18.js": {
-      "sha256": "4227970166d5a2fc8ff7aa222495ce19616c6bbb3ceafd61f2738bf67c0cd17f",
+      "sha256": "9d418bca3154d1a4283c0301e1398f85e4240df29fd18bc167fd1a0d5eab508c",
       "file": "src/PromptStudio/static/r18.js"
     },
     "PromptStudio/static/sort.js": {
-      "sha256": "ce0edc96153c7611e62c4921ba041bc3a9c3ff49f368c446e12c1053530c9089",
+      "sha256": "5dac16fe36905972623bd883d72d418e3b71a37d7af566c5e48e5fedeef166e7",
       "lines": "static/app.js",
       "file": "changes/PromptStudio/static/sort.js.part"
     },
     "PromptStudio/static/studio-core.js": {
-      "sha256": "237923d036b9f0882b7a1ea9c3da2fd1b90a2ad100ee9b129149e96b9ca09cc6",
+      "sha256": "d295d716bab66e1a47eaf5f8b51e66ade19d632cc0ca57f10045282c3f57f225",
       "lines": "static/app.js",
       "file": "changes/PromptStudio/static/studio-core.js.part"
     },
@@ -279,19 +279,19 @@
       "file": "src/PromptStudio/static/studio-release.js"
     },
     "PromptStudio/static/studio-search.js": {
-      "sha256": "4ef0725794454e201d71957ba815894b95f893d92de526147e5aead2fcbde758",
+      "sha256": "5119dbf74c8129c68fe922bae09d62ecd915f93820fe92be1ae66b19e6ea7ee1",
       "file": "src/PromptStudio/static/studio-search.js"
     },
     "PromptStudio/static/theme.js": {
-      "sha256": "4096d7dc00bd00236250b6b19a74d74c71ffc67627f5649ca545fb14a7cc6289",
+      "sha256": "fa5f8d48d038c0cd2c53e2ca82379b2103a1319976d4f721a9e5026d5958faeb",
       "file": "src/PromptStudio/static/theme.js"
     },
     "PromptStudio/static/tools-library.js": {
-      "sha256": "82340979698f6ff03f1f59c2cb9e535b0f624df8cae043b960ead0e8ed32cd18",
+      "sha256": "c8b0e2bf34ba46e16c7cc1cfb19b2097b450d99d89fbc1b3ee5e8c72160fcfd4",
       "file": "src/PromptStudio/static/tools-library.js"
     },
     "PromptStudio/static/viewer.js": {
-      "sha256": "5651d0c553140e8dc76c2eb150e677d402d994128be9c9d3ac442859def8f00d",
+      "sha256": "46a34db10ed8648504806a273cc38aaeefa28c43c2c0f5b906bdf5af45d11f85",
       "file": "src/PromptStudio/static/viewer.js"
     },
     "PromptStudio/static/work-lora-data.js": {
@@ -307,16 +307,16 @@
       "file": "src/PromptStudio/static/work-style-data.js"
     },
     "PromptStudio/static/work-styles.js": {
-      "sha256": "4e1e0b898a1d44c2a8ff14b1b1a0c53b74a9705056505df3f1904c038689a7be",
+      "sha256": "f443100e60b69e05e27b6baf159c0cc6354dcc67a043d7e8e821b41c3a0efaff",
       "file": "src/PromptStudio/static/work-styles.js"
     },
     "PromptStudio/static/works.js": {
-      "sha256": "609f335fadbc06693b13d0e8f9ed6bdbc5b4a6a490ba3182c8a622a63dabe170",
+      "sha256": "aed9d969429a0c022d33e569ec4d3c5aed1825009411d7d797c41d9d1b23cfc5",
       "lines": "static/app.js",
       "file": "changes/PromptStudio/static/works.js.part"
     },
     "PromptStudio/static/workspace.js": {
-      "sha256": "34a1824fe7a87188512beb7f86e7853bfc642340a3175292f59f3d05f6c01938",
+      "sha256": "f88bf2358126c11baaa1371ddb69d5b3e39f71a298860cebb17e0562eaacacc1",
       "file": "src/PromptStudio/static/workspace.js"
     },
     "PromptStudio/config.json.example": {
@@ -340,7 +340,7 @@
       "file": "src/extra_model_paths.yaml"
     },
     "PromptStudio/requirements.txt": {
-      "sha256": "ff99eb1c9c0586f0fab32dda8193cf24d73dc8ae977596b16cc7e61624382267",
+      "sha256": "933740d17e866f6e38c81216f56972563b5757fe59cdc5ceb9bc4225c8021bd7",
       "file": "src/PromptStudio/requirements.txt"
     },
     "Scripts/test_studio_release.py": {
@@ -348,7 +348,7 @@
       "file": "src/Scripts/test_studio_release.py"
     },
     "Scripts/test_lora_hub.py": {
-      "sha256": "ed2a48b1824d358ab9c613326ff30ffd2c2eec56611868215ada7dea0c4f5d30",
+      "sha256": "6af3e39940597c472edb6980d9c10816a25be3740f82723038bbec0ed9ff18c6",
       "file": "src/Scripts/test_lora_hub.py"
     },
     "Scripts/test_civitai_credential.py": {
@@ -356,7 +356,7 @@
       "file": "src/Scripts/test_civitai_credential.py"
     },
     "Scripts/studio_agent.py": {
-      "sha256": "d6705e60d23914126b1717a3200ae80b5bb97db953ed6722616ada8852d1c824",
+      "sha256": "2af473f85a3437a6430b32ddadaaecf8a95b0e75319d62f4f84b06eb87ffdc33",
       "file": "src/Scripts/studio_agent.py"
     },
     "PromptStudio/anima_studio/tools_zh.json": {
@@ -370,6 +370,122 @@
     "PromptStudio/static/catalog-paths.json": {
       "sha256": "5e8a1992086dc14d6c04b72cc5481c0834b16568e73b07070195778fba421114",
       "file": "src/PromptStudio/static/catalog-paths.json"
+    },
+    "PromptStudio/anima_studio/batches.py": {
+      "sha256": "c244e6ec6038663cb41113cc4070354e91e2e4e56a0e248f8495538f741bd28a",
+      "file": "src/PromptStudio/anima_studio/batches.py"
+    },
+    "PromptStudio/anima_studio/gallery_previews.py": {
+      "sha256": "c6e94c17776020add0a91e1269143d003c4f42f0aa0001db85f6ff64af8eef50",
+      "file": "src/PromptStudio/anima_studio/gallery_previews.py"
+    },
+    "PromptStudio/anima_studio/mcp_tools.py": {
+      "sha256": "8d5f51c5c124d432ab85bc8d404d3fa32fc1fbfedff50d833f5e975502680db7",
+      "file": "src/PromptStudio/anima_studio/mcp_tools.py"
+    },
+    "PromptStudio/anima_studio/performance.py": {
+      "sha256": "34ecdde9a62af91836bf516f9b44a0e9dce28026476d57d7d58262e04adc8d2c",
+      "file": "src/PromptStudio/anima_studio/performance.py"
+    },
+    "PromptStudio/anima_studio/queue_edit.py": {
+      "sha256": "a6e05194bbf76b573280be62be9324a15f7347e69661483b4a8fe3c1a94c3120",
+      "file": "src/PromptStudio/anima_studio/queue_edit.py"
+    },
+    "PromptStudio/anima_studio/queue_store.py": {
+      "sha256": "a71128c8218075e8f7cfa1630d339416d39a65862a5ea0af9d6bc14ce20338b9",
+      "file": "src/PromptStudio/anima_studio/queue_store.py"
+    },
+    "PromptStudio/anima_studio/related_terms.py": {
+      "sha256": "eb200a9579737af8fa466324e149b5368160446ed99cd244340d71c6acd5a54f",
+      "file": "src/PromptStudio/anima_studio/related_terms.py"
+    },
+    "PromptStudio/anima_studio/result_log.py": {
+      "sha256": "14f91e458b124b86ab40762536fc24b727d68700d359339f2eeb5ee9affc132c",
+      "file": "src/PromptStudio/anima_studio/result_log.py"
+    },
+    "PromptStudio/anima_studio/studio_lab.py": {
+      "sha256": "9c7ea27733a5e48d67320f127e30ae0ac4e04ddc7223cad36c58078f76591484",
+      "file": "src/PromptStudio/anima_studio/studio_lab.py"
+    },
+    "PromptStudio/anima_studio/studio_mcp.py": {
+      "sha256": "bf74dcc979afe9d217e60671d7f2c9aa20d71d5ba519b14aca8a5ad773378350",
+      "file": "src/PromptStudio/anima_studio/studio_mcp.py"
+    },
+    "PromptStudio/anima_studio/windows_gpu.py": {
+      "sha256": "0ab5d76d83f48f9b34eb3ff4d64ed56f3ddde74d77fe99ce6c781bbf32088ae5",
+      "file": "src/PromptStudio/anima_studio/windows_gpu.py"
+    },
+    "PromptStudio/static/compare.js": {
+      "sha256": "584fd91e470a851f8ccf74425a4215aac3e541c1d66872354c1ea32d1adab924",
+      "file": "src/PromptStudio/static/compare.js"
+    },
+    "PromptStudio/static/fflate-zip.js": {
+      "sha256": "f9749af3d20d8ee3d8a99810c76111665961b580731aacf4ef3b32360aca262c",
+      "file": "src/PromptStudio/static/fflate-zip.js"
+    },
+    "PromptStudio/static/generation-queue.js": {
+      "sha256": "5ce94d87abfc004d00a7618ac4cfb379c89acd2c97d8501b8a9a0bf1ea3a2842",
+      "file": "src/PromptStudio/static/generation-queue.js"
+    },
+    "PromptStudio/static/outfit-picker.js": {
+      "sha256": "a192b12ad4cbf06a0ed72c90d227302cdbddefbf2011e695b46244dfa39a92e3",
+      "file": "src/PromptStudio/static/outfit-picker.js"
+    },
+    "PromptStudio/static/outfit.js": {
+      "sha256": "83774313e23d83d3ebe5c1e07d03ade45727a693a2c5098ed42980fb32ed3881",
+      "file": "src/PromptStudio/static/outfit.js"
+    },
+    "PromptStudio/static/queue-editor.js": {
+      "sha256": "f21f9953e1ba6ff6661e55f361a5b84914b68668b7473f25c347b3ae9472d331",
+      "file": "src/PromptStudio/static/queue-editor.js"
+    },
+    "PromptStudio/static/queue-order.js": {
+      "sha256": "aa3c25e709267fdd8786ae1dba7092068f65bab7b74457b899e0da58c20c7247",
+      "file": "src/PromptStudio/static/queue-order.js"
+    },
+    "PromptStudio/static/queue-prompts.js": {
+      "sha256": "fb7767236690a9a2a51318345450ba4c63a8b46b4fbb20246e75c0898f702adc",
+      "file": "src/PromptStudio/static/queue-prompts.js"
+    },
+    "PromptStudio/static/result-feed.js": {
+      "sha256": "5bf70bc8316df72b9ac0fd7abdd0f3aa474cfab76c54b84c27fafb348e4936d7",
+      "file": "src/PromptStudio/static/result-feed.js"
+    },
+    "PromptStudio/static/studio-operations.js": {
+      "sha256": "7b76ea89aa258a07099f2508f5ba66f62e578c594ebf09e1128836dbdbc702f5",
+      "file": "src/PromptStudio/static/studio-operations.js"
+    },
+    "PromptStudio/static/compare.html": {
+      "sha256": "c7cb4e6ecb208741b7d66e264caaed5b12001315a469945828993b2591378daa",
+      "file": "src/PromptStudio/static/compare.html"
+    },
+    "PromptStudio/static/compare.css": {
+      "sha256": "b9c01ec84c396489ee5a9444ba33f8f2b77a26bf164af574055bb4e370fc3b70",
+      "file": "src/PromptStudio/static/compare.css"
+    },
+    "Scripts/test_generation_tasks.py": {
+      "sha256": "dda442b29a0c9763c1d93b34bbc488c543d52e977e9180c4e559106c475ca11f",
+      "file": "src/Scripts/test_generation_tasks.py"
+    },
+    "Scripts/test_gallery.py": {
+      "sha256": "f2e0536d8bcb7ff15dac2a3a349d6b78c57c12ebbe648fa7631aed239d321fbd",
+      "file": "src/Scripts/test_gallery.py"
+    },
+    "Scripts/test_queue_recovery.py": {
+      "sha256": "c8356a7c09bf86576b441e3876557e5b2d51161190288479858fc626fbca301c",
+      "file": "src/Scripts/test_queue_recovery.py"
+    },
+    "Scripts/test_studio_mcp.py": {
+      "sha256": "1f88bfb732ef8f9ad691a93a058a866f1342d0dab80c10dba07f03cfca995170",
+      "file": "src/Scripts/test_studio_mcp.py"
+    },
+    "Scripts/test_studio_results.py": {
+      "sha256": "ed5889f3ab0751d9c81ed22e3bb02dae73dd13c24e8a9ff448fd13fdb246c8c9",
+      "file": "src/Scripts/test_studio_results.py"
+    },
+    "Scripts/test_queue_events.py": {
+      "sha256": "e35da17d25cbc009062e46c1cadde382bee69cfc1d41bf2cd4ffee1964df439d",
+      "file": "src/Scripts/test_queue_events.py"
     }
   }
 }

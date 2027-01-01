@@ -5,7 +5,7 @@ import random
 import re
 import secrets
 
-from .prompting import _conflict_key, _fields, effective_prompt, tag_values
+from .prompting import _conflict_key, _fields, effective_prompt, has_r18_pick, tag_values
 from .mix_actions import REGIONS, PARTNER_ACTIONS, action_groups, choose_actions
 from .mix_clothing import PARTS, STYLES, SOCKS, SHOES, wardrobe_pool, outfit_candidates, piece, foot_constraints, token
 from .mix_composition import Composition
@@ -24,34 +24,39 @@ def join_tail(base, tail):
     return base+separator+tail.strip()
 
 
+def preview_fields(text):
+    # Keep a comma followed by a line break as one separator. Empty fields
+    # have no chip and therefore must not shift the indices on the screen.
+    pending = ""
+    for sep, word in _fields(text):
+        if not word.strip():
+            pending += sep + word
+        else:
+            yield pending + sep, word
+            pending = ""
+
+
+def join_preview_fields(fields):
+    return "".join((sep if i else "") + word for i, (sep, word) in enumerate(fields)).strip()
+
+
+def preview_removals(indices, count):
+    if (not isinstance(indices, list) or not indices or len(indices) > count
+            or any(type(i) is not int or not 0 <= i < count for i in indices)
+            or len(set(indices)) != len(indices)):
+        raise ValueError("试搭标签位置无效，请重新试搭")
+    if len(indices) == count:
+        raise ValueError("试搭标签已清空，请换一组")
+    return set(indices)
+
+
 def apply_preview_edit(edit, selected, prompt, parts, summary):
     """Remove specific occurrences from a replayed preview, without changing the next draw."""
     if not isinstance(edit, dict) or edit.get("original") != prompt:
         raise ValueError("试搭结果已变化，请重新试搭后再生成")
-    # Keep a comma followed by a line break as one separator. Empty fields
-    # have no chip and therefore must not shift the indices on the screen.
-    def visible_fields(text):
-        pending = ""
-        for sep, word in _fields(text):
-            if not word.strip():
-                pending += sep + word
-            else:
-                yield pending + sep, word
-                pending = ""
-
-    fields = list(visible_fields(prompt))
-    indices = edit.get("removed")
-    if (not isinstance(indices, list) or not indices or len(indices) > len(fields)
-            or any(type(i) is not int or not 0 <= i < len(fields) for i in indices)
-            or len(set(indices)) != len(indices)):
-        raise ValueError("试搭标签位置无效，请重新试搭")
-    removed = set(indices)
+    fields = list(preview_fields(prompt))
+    removed = preview_removals(edit.get("removed"), len(fields))
     kept = [field for i, field in enumerate(fields) if i not in removed]
-    if not kept:
-        raise ValueError("试搭标签已清空，请换一组")
-
-    def join(fields):
-        return "".join((sep if i else "") + word for i, (sep, word) in enumerate(fields)).strip()
 
     # The gallery also restores tags, prefix and description independently. Keep
     # those in sync with the edited prompt. Ignore escaping but keep weights.
@@ -65,12 +70,12 @@ def apply_preview_edit(edit, selected, prompt, parts, summary):
         if not text:
             return text
         seen, result = Counter(), []
-        for sep, word in visible_fields(text):
+        for sep, word in preview_fields(text):
             name = key(word)
             seen[name] += 1
             if name and (name not in touched or seen[name] <= remaining[name]):
                 result.append((sep, word))
-        return join(result)
+        return join_preview_fields(result)
 
     tags = []
     for tag in selected:
@@ -91,7 +96,7 @@ def apply_preview_edit(edit, selected, prompt, parts, summary):
                if (text := clean(choice.get("word")))]
     summary = {**summary, "choices": choices, "count": len(kept), "appended": clean(summary["appended"]),
                "fixed_count": summary["fixed_count"] - sum(i < summary["fixed_count"] for i in removed)}
-    return tags, join(kept), parts, summary
+    return tags, join_preview_fields(kept), parts, summary
 
 
 # Equivalent spellings share a key, but only the original spelling is emitted.
@@ -357,14 +362,18 @@ class RandomPlan:
                 raise ValueError("正向提示词格式异常")
             self.source = join_tail(content,tail)
             protected = unique_terms([self.source])
-            self.base_size = sum(1 for _ in terms(effective_prompt(self.source,self.negative)))
         else:
             # Older tabs send selected pins rather than the edited positive.
             protected = unique_terms([*tag_values(self.fixed), self.extra, self.prefix])
             if any(key.startswith("@") for key in protected):
                 self.pinned.add("artist")
-            self.base_size = sum(not self.blocked(k) for k in protected)
+        # Only the current draw's positive pins can mask safe. An unchecked
+        # manual pick and a word with the same spelling from another tab cannot.
+        if "safe" in protected and has_r18_pick(self.fixed, {k for k in protected if not self.blocked(k)}):
+            protected.pop("safe")
         self.base = {k: v for k, v in protected.items() if not self.blocked(k)}
+        self.base_size = (sum(1 for _ in terms(effective_prompt(self.source, self.negative, self.fixed)))
+                          if self.additive else len(self.base))
         if len(protected) != len(self.base):
             self.notes.append(f"负向提示词排除了 {len(protected)-len(self.base)} 项")
         if self.base_size > self.limit:
@@ -716,13 +725,13 @@ class RandomPlan:
             additions = unique_terms(raw(t) for t in selected[len(self.fixed):])
             appended = ", ".join(v for k,v in additions.items() if k not in self.constraints and not self.blocked(k))
             source = join_tail(self.source,appended)
-            count = sum(1 for _ in terms(effective_prompt(source,self.negative)))
+            count = sum(1 for _ in terms(effective_prompt(source, self.negative, self.fixed)))
             if not count:
                 raise ValueError("没有可用的正向词，请选择标签或开启随机追加")
         else:
             ordered = unique_terms([self.prefix, *tag_values(selected), self.extra])
             source = ", ".join(self.base.get(k, v) for k, v in ordered.items())
-            count = len(unique_terms([effective_prompt(source, self.negative)]))
+            count = len(unique_terms([effective_prompt(source, self.negative, self.fixed)]))
             appended = ""
         if count > self.limit:
             raise ValueError(f"提示词超过 {self.limit} 项，请重新试搭")

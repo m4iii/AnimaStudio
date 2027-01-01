@@ -5,12 +5,14 @@ const studioSearch = (() => {
   const root=byId("studioSearch"), field=byId("globalSearchInput");
   const clear=byId("clearGlobalQuery"), panel=byId("globalResults"), list=byId("globalMatches");
   const page=byId("searchPage"), grid=byId("globalGrid"), status=byId("searchStatus");
-  const tabs=byId("searchCategories"), libraries=byId("searchLibraries");
+  const tabs=byId("searchCategories"), libraries=byId("searchLibraries"), kinds=byId("searchKinds");
   const flow=continuousGrid(grid), zoom=byId("searchZoom");
   const native=["artist","character","clothing","scene","action"];
   const size=40;
+  const wordScope=record=>record.topic==="角色与外观" ? "character" : record.topic==="表情" ? "expression" :
+    native.find(id=>groupNames[id]===record.topic);
   let timer, composing=false, pending, active=-1;
-  let results, fromGallery=false;
+  let results;
 
   function node(tag,cls,text) {
     const el=document.createElement(tag);
@@ -47,6 +49,7 @@ const studioSearch = (() => {
     const exact=toolsLibrary.searchKey(q);
     const best=[], rest=[];
     for (const row of rows) {
+      if (row.parts.length===1 || row.id===workStyles.legacyId) continue;
       const direct=[row.name,row.name_zh,row.raw].some(v=>toolsLibrary.searchKey(v)===exact);
       (direct ? best : rest).push(row);
     }
@@ -62,20 +65,15 @@ const studioSearch = (() => {
   }
   const sources=[
     {key:"catalog",title:"素材库",fetch:(q,page,group,signal)=>api("/api/tags?"+new URLSearchParams({
-      group,q,page,page_size:size,sort:"relevance",...(page===1 ? {rail:1} : {})
+      group,q,page,page_size:size,sort:"relevance",cards_only:1,...(page===1 ? {rail:1} : {})
     }),{signal})},
     {key:"work-styles",title:"作品画风",read:q=>local(workStyles.matches(q))},
-    {key:"wardrobe",title:"服装词条",read:async q=>{
+    {key:"words",title:"词条",read:async q=>{
       if (typeof catalogWords==="undefined") return local([]);
-      const items=await catalogWords.wardrobe();
-      return local(catalogWords.matches({items},q).map(record=>record.row));
-    }},
-    {key:"expression",title:"表情",read:async q=>{
-      await expressionLibrary.loadView();
-      return local(expressionLibrary.matches(q));
+      const {items,missing}=await catalogWords.searchWords(q);
+      return {...local(items),missing};
     }},
     {key:"tools",title:"扩展词库",read:extensions},
-    {key:"gallery",title:"生成图库",fetch:(q,page,group,signal)=>listWorks({q,page,pageSize:size,signal})},
     {key:"lora",title:"本地 LoRA",read:installed},
     {key:"r18",title:"R18 标签",read:privateWords}
   ];
@@ -112,11 +110,11 @@ const studioSearch = (() => {
     // Don't move a highlighted suggestion while another source finishes loading.
     if (active>0) return;
     const rows=[], seen=new Set();
-    function option(text,hint,query,scope) {
-      const key=scope+"|"+query;
+    function option(text,hint,query,scope,kind="auto") {
+      const key=kind+"|"+scope+"|"+query;
       if (seen.has(key) || rows.length>=9) return;
       seen.add(key);
-      const row=button("global-hit","",()=>find(query,scope));
+      const row=button("global-hit","",()=>find(query,scope,false,kind));
       row.id="global-option-"+rows.length;
       row.tabIndex=-1;
       row.dataset.scope=scope;
@@ -127,21 +125,19 @@ const studioSearch = (() => {
       rows.push(row);
     }
     option("搜索「"+q+"」","全部分类 ↵",q,"all");
+    for (const {row,zh,path} of data.words?.items.slice(0,3) || []) {
+      const en=row.raw.replace(/\\([()])/g,"$1");
+      option(zh===en ? en : zh+" · "+en,"词条 · "+path[0],en,"all","words");
+    }
     for (const item of data["work-styles"]?.items.slice(0,2) || []) {
       option(item.name,item.library+" · "+item.parts[0],item.name,"work-styles");
     }
     for (const tag of data.catalog?.items.slice(0,3) || []) {
-      option(displayName(tag),groupNames[tag.type],tag.type==="artist" ? "@"+tag.name : tag.name,tag.type);
-    }
-    for (const item of data.wardrobe?.items.slice(0,2) || []) {
-      option(item.name+" · "+item.name_zh,"服装 · "+item.category,item.name,"clothing");
+      option(displayName(tag),groupNames[tag.type],tag.type==="artist" ? "@"+tag.name : tag.name,tag.type,"cards");
     }
     for (const item of data.tools?.items.slice(0,2) || []) {
       option(toolsLibrary.caption(item,item.parts).join(" · "),item.library,item.name,"tools");
     }
-    const expression=data.expression?.items[0];
-    if (expression) option(expression.en+" · "+expression.zh,"表情",expression.en,"expression");
-    if (data.gallery?.total) option(q,"生成图库 · "+data.gallery.total,q,"gallery");
     if (data.lora?.total) option(data.lora.items[0],"本地 LoRA",data.lora.items[0],"lora");
     if (data.r18?.total) option(q,"R18 · "+data.r18.total,q,"r18");
     list.replaceChildren(...rows);
@@ -154,6 +150,7 @@ const studioSearch = (() => {
     byId("searchShortcut").hidden=!!field.value;
   }
   function schedule() {
+    if (root.hidden) return;
     dismiss();
     syncField();
     const q=field.value.trim();
@@ -175,11 +172,16 @@ const studioSearch = (() => {
     host.append(item);
   }
 
-  // R18 stays behind its own explicit category. Its words and thumbnails
-  // never appear in the combined view or autocomplete.
+  // Categories and content types are independent. Keep the same lookup when
+  // switching between single terms and material cards within a category.
   function categories(view) {
     const {data}=view.session;
-    const total=sources.reduce((n,s)=>n+(s.key==="r18" ? 0 : data[s.key].total),0);
+    const cards=data.catalog.total+data.tools.total+data["work-styles"].total;
+    const groups=view.groups=new Map([["all",{cards,words:data.words.items}]]);
+    for (const id of [...native,"expression"]) {
+      groups.set(id,{cards:data.catalog.matches?.[id] || 0,words:[]});
+    }
+    for (const record of data.words.items) groups.get(wordScope(record))?.words.push(record);
     tabs.replaceChildren();
     const add=(id,name,count)=>category(name,count,id,tabs,view.scope===id,()=>{
       if (view.scope===id) return;
@@ -188,22 +190,58 @@ const studioSearch = (() => {
       updateTabs(view);
       showResults(view);
     });
-    add("all","全部",total);
-    for (const id of native) add(id,groupNames[id],(data.catalog.matches?.[id] || 0)+(id==="clothing" ? data.wardrobe.total : 0));
-    for (const s of sources) if (s.key!=="catalog" && s.key!=="wardrobe") add(s.key,s.title,data[s.key].total);
-    if (!tabs.querySelector('[aria-pressed="true"]')) view.scope="all";
+    for (const [id,group] of groups) {
+      const count=group.cards+group.words.length;
+      if (id==="all" && !count && data.lora.total) continue;
+      add(id,id==="all" ? "全部分类" : id==="expression" ? "表情" : groupNames[id],count);
+    }
+    add("work-styles","作品画风",data["work-styles"].total);
+    add("tools","扩展词库",data.tools.total);
+    add("lora","本地 LoRA",data.lora.total);
+    // Keep the existing separate sheet out of combined results.
+    add("r18","R18 标签",data.r18.total);
+    if (!tabs.querySelector('[aria-pressed="true"]')) {
+      view.scope=tabs.firstElementChild?.dataset.scope || "all";
+      view.library="";
+    }
     const counts=new Map();
     for (const row of data.tools.items) counts.set(row.library,1+(counts.get(row.library)||0));
     libraries.replaceChildren();
-    const library=(id,name,count)=>category(name,count,id,libraries,false,()=>{
-      if (view.library===id) return;
-      view.library=id;
+    for (const [name,count] of counts) category(name,count,name,libraries,false,()=>{
+      if (view.library===name) return;
+      view.library=name;
       updateTabs(view);
       showResults(view);
     });
-    for (const [name,count] of counts) library(name,name,count);
     updateTabs(view);
   }
+
+  function contentType(view) {
+    kinds.replaceChildren();
+    const group=view.groups.get(view.scope);
+    if (!group || (!group.cards && !group.words.length)) return;
+    const {cards,words}=group;
+    const exact=toolsLibrary.searchKey(view.session.q);
+    const preferWords=view.kind==="words" || (view.kind==="auto" && words[0]?.names.includes(exact));
+    const active=words.length && (!cards || preferWords) ? "words" : "cards";
+    for (const [id,label,count] of [["cards","素材卡",cards],["words","词条",words.length]]) {
+      const tab=button("",label,()=>{
+        if (active===id) return;
+        view.kind=id;
+        updateTabs(view);
+        showResults(view);
+        kinds.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});
+      });
+      tab.dataset.kind=id;
+      tab.setAttribute("aria-pressed",String(active===id));
+      tab.setAttribute("aria-controls","globalGrid");
+      tab.append(node("small","",count.toLocaleString()));
+      tab.disabled=!count;
+      kinds.append(tab);
+    }
+    return active;
+  }
+
   function updateTabs(view) {
     if (view.scope==="tools" && !view.library) {
       view.library=libraries.firstElementChild?.dataset.scope || "";
@@ -213,20 +251,28 @@ const studioSearch = (() => {
     libraries.hidden=view.scope!=="tools" || libraries.childElementCount<=1;
     grid.dataset.scope=view.scope;
     const {data}=view.session;
-    grid.classList.toggle("compare",artistView.paired() &&
+    const kind=contentType(view);
+    grid.classList.toggle("compare",kind==="cards" && artistView.paired() &&
       (view.scope==="artist" || (view.scope==="all" && !!data.catalog.matches?.artist)));
     view.sections=[];
     for (const source of sources) {
       const key=source.key;
+      if (kind==="words") {
+        if (key==="words") {
+          const first=local(view.groups.get(view.scope).words);
+          view.sections.push({source,first,total:first.total,examples:first.items.some(r=>catalogExamples.example(r.row))});
+        }
+        continue;
+      }
+      if (key==="words") continue;
       const nativeTab=key==="catalog" && native.includes(view.scope);
-      const clothingTab=key==="wardrobe" && view.scope==="clothing";
-      if (view.scope==="all" ? key==="r18" : key!==view.scope && !nativeTab && !clothingTab) continue;
-      let first=data[key], total=nativeTab ? first.matches[view.scope] : first.total;
+      if (view.scope==="all" ? key==="r18" || key==="lora" : key!==view.scope && !nativeTab) continue;
+      let first=data[key], total=nativeTab ? first.matches?.[view.scope] : first.total;
       if (key==="tools" && view.scope==="tools" && view.library) {
         first=local(first.items.filter(row=>row.library===view.library));
         total=first.total;
       }
-      if (key==="wardrobe" || key==="tools") first=local(first.items.map(catalogExamples.cardRow));
+      if (key==="tools") first=local(first.items.map(catalogExamples.cardRow));
       if (total) view.sections.push({source,first,total,group:nativeTab && total!==first.total ? view.scope : "all"});
     }
     view.total=view.sections.reduce((n,g)=>n+g.total,0);
@@ -253,12 +299,10 @@ const studioSearch = (() => {
       }
       return jobs.some(p=>p.then) ? Promise.all(jobs).then(rows=>rows.flat()) : jobs.flat();
     }
-    // Native catalog entries are first. Keep extension IDs separate from
-    // numeric catalog positions, including in a mixed result set.
-    const nativePage=parts[0]?.key==="catalog" ? parts[0].read : null;
-    if (nativePage) {
-      read.positions=nativePage.positions;
-      nativePage.onPositions=positions=>{
+    const catalog=parts.find(p=>p.key==="catalog");
+    if (catalog) {
+      read.positions=catalog.read.positions;
+      catalog.read.onPositions=positions=>{
         read.positions=positions;
         read.onPositions?.(positions);
       };
@@ -276,28 +320,15 @@ const studioSearch = (() => {
     return read;
   }
 
-  function work(item) {
-    const card=node("article","search-work");
-    const art=node("div","tag-image"), first=item.images?.[0];
-    if (first) art.append(workImageButton(item,first,grid));
-    else art.append(node("span","fallback-image","暂无图片"));
-    const body=node("div","tag-body");
-    body.append(node("p","tag-name",item.label || item.name || first?.filename || "生成作品"),
-      node("div","tag-meta",formatDateTime(item.created_at)));
-    card.append(art,body);
-    return card;
-  }
-  function card(key,item) {
+  function card(key,item,active) {
     switch (key) {
       case "catalog":
         rememberLabels(item.tooltip_zh);
         return item.type==="artist" ? artistView.card(item,true) : createTagCard(item);
       case "work-styles":
-      case "wardrobe":
       case "tools": return toolsLibrary.card(item,grid);
-      case "expression": return expressionLibrary.card(item,undefined,grid);
+      case "words": return catalogWords.choice(item,active,grid);
       case "r18": return r18Library.card(item,grid);
-      case "gallery": return work(item);
       case "lora": {
         const tile=button("search-lora","",()=>window.animaLoras.openLocal(item));
         tile.innerHTML=studioIcon("layers");
@@ -317,27 +348,33 @@ const studioSearch = (() => {
       if (view.scope==="all" && view.session.data.r18.total) {
         empty.append(button("","查看 R18 分类",()=>tabs.querySelector('[data-scope="r18"]').click()));
       }
+      grid.removeAttribute("aria-busy");
       grid.replaceChildren(empty);
       return;
     }
     const read=reader(view);
     flow.show({
       total:view.total,read,
+      sections:view.sections.map(({source,total,examples})=>({
+        title:view.sections.length>1 ? source.title : "",total,words:source.key==="words",examples
+      })),
+      prepare:highlightedPromptWords,
       previews:()=>view.sections.flatMap(({source,first})=>
-        ["tools","wardrobe","work-styles"].includes(source.key) ? first.items.filter(row=>row.preview) : []),
+        source.key==="words" ? first.items.map(r=>catalogExamples.example(r.row)).filter(Boolean) :
+        ["tools","work-styles"].includes(source.key) ? first.items.filter(row=>row.preview) : []),
       warm:(a,b)=>{ Promise.resolve(read(a,b)).catch(()=>{}); },
       estimate(first,width,pair) {
         for (const section of view.sections) {
           if (first<section.total) {
-            if (["r18","expression"].includes(section.source.key)) return 80;
+            if (section.source.key==="r18") return 80;
             if (section.source.key==="lora") return 122;
             return cardHeight(section.source.key==="catalog" ? view.scope : section.source.key,width,pair);
           }
           first-=section.total;
         }
       },
-      card({key,item}) {
-        const tile=card(key,item);
+      card({key,item},active) {
+        const tile=card(key,item,active);
         tile.dataset.searchSource=key;
         return tile;
       },
@@ -351,6 +388,7 @@ const studioSearch = (() => {
 
   function exit() {
     dismiss();
+    composing=false;
     field.value="";
     syncField();
     if (!results) return;
@@ -359,15 +397,15 @@ const studioSearch = (() => {
     artistView.clearSearchCards();
     grid.replaceChildren();
     delete grid.dataset.scope;
+    kinds.replaceChildren();
     tabs.replaceChildren();
     libraries.replaceChildren();
     page.hidden=true;
     document.querySelector(".collection").hidden=false;
-    showGalleryLayout(fromGallery);
-    if (fromGallery && !state.galleryLoaded) loadGallery();
   }
 
-  async function find(text,scope="all",renew=false) {
+  async function find(text,scope="all",renew=false,kind="auto") {
+    if (root.hidden) return;
     const q=text.trim();
     if (!q) return exit();
     const session=!renew && pending?.q===q ? pending : lookup(q);
@@ -377,14 +415,12 @@ const studioSearch = (() => {
     field.value=q;
     syncField();
     if (!results) {
-      fromGallery=els.workspace.classList.contains("gallery-mode");
-      byId("searchBack").querySelector("span").textContent=fromGallery ? "返回图库" : "返回素材库";
-      showGalleryLayout(false);
       document.querySelector(".collection").hidden=true;
       page.hidden=false;
     }
     flow.clear();
-    const view=results={session,scope,library:""};
+    const view=results={session,scope,kind,library:""};
+    kinds.replaceChildren();
     byId("searchTitle").textContent="“"+q+"” 的搜索结果";
     status.textContent="正在搜索…";
     tabs.replaceChildren();
@@ -433,31 +469,27 @@ const studioSearch = (() => {
   }
   document.addEventListener("pointerdown",leave);
   document.addEventListener("focusin",leave);
-  // Refresh only the changing source in the current lookup. Keep the selected
-  // scope, other result sets and scroll position intact.
-  function invalidateSource(key) {
+  // A local LoRA install should not requery other sources or move the grid.
+  loraInventory.subscribe(()=>{
     for (const session of new Set([pending,results?.session])) {
-      if (!session || (key==="lora" && !session.data.lora)) continue;
-      const revisions=session.revisions ||= {};
-      const revision=revisions[key]=(revisions[key] || 0)+1;
-      const current=()=>revision===revisions[key] && (pending===session || results?.session===session);
+      if (!session?.data.lora) continue;
+      const revision=session.loraRevision=(session.loraRevision || 0)+1;
+      const current=()=>revision===session.loraRevision && (pending===session || results?.session===session);
       session.ready.then(async()=>{
         if (!current()) return;
-        const data=await (key==="lora" ? installed(session.q) : listWorks({q:session.q,pageSize:size}));
+        const data=await installed(session.q);
         if (!current()) return;
-        session.data[key]=data;
+        session.data.lora=data;
         if (pending===session) suggest(session);
         if (results?.session!==session) return;
         const before=results.scope, top=grid.scrollTop;
         categories(results);
-        if (before!==results.scope || before===key || before==="all") {
+        if (before!==results.scope || before==="lora" || before==="all") {
           showResults(results);
           grid.scrollTop=top;
         }
       }).catch(()=>{ if (current() && results?.session===session) status.textContent="更新搜索结果失败，请重新搜索"; });
     }
-  }
-  loraInventory.subscribe(()=>invalidateSource("lora"));
-  workChanges.subscribe(()=>invalidateSource("gallery"));
-  return {find,exit,refresh(){if(results) find(results.session.q,results.scope,true);}};
+  });
+  return {find,exit,refresh(){if(results) find(results.session.q,results.scope,true,results.kind);}};
 })();

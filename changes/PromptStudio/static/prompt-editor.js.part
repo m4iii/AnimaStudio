@@ -1,11 +1,18 @@
 function buildPrompt() {
   const selected = promptOrder([...state.selected.values()]);
   const {cards} = promptSources(selected);
-  // A separate chip stays selected even when its text is already in a preset.
-  const tags = tagPromptValues(selected.filter(tag =>
-    tag.type !== "tag" || !cards.has(promptWordKey(tag.raw || tag.name))));
-@@ANIMA_BASE 169 170
-    .flatMap(part => promptParts(part))
+  // Keep separate ownership of a word, but write it only once across cards
+  // and single picks. Leave the user's free text and weights alone.
+  const seen = new Set(), tags = [];
+  for (const tag of selected) {
+    for (const part of promptParts(tag.raw || tag.name)) {
+      const key = promptWordKey(part);
+      if (!key || seen.has(key) || (tag.type==="tag" && cards.has(key))) continue;
+      tags.push(part);
+      seen.add(key);
+    }
+  }
+  const parts = [...promptParts(els.rawPrefixInput.value), ...tags, ...promptParts(els.extraDirectionInput.value)]
 @@ANIMA_BASE 171 176
 function promptOrder(tags) {
   const subjects = new Set(["1girl","1boy","1other","solo","no humans","multiple girls","multiple boys"]);
@@ -20,6 +27,24 @@ function displayName(tag) {
 }
 
 @@ANIMA_BASE 176 178
+}
+
+// Expand only a new material pick. Drafts, previous results and queued jobs
+// already own a snapshot and must never gain fields on restore or removal.
+function materialSelection(tag) {
+  if (tag.type==="tag" || tag.type==="artist" || !tag.tooltip_tags?.length) return tag;
+  const original = tag.raw || tag.name || "";
+  const related = tag.tooltip_tags.join(", ");
+  if (original===related) return tag;
+  const fields = promptParts(original).map(s=>s.trim()).filter(Boolean);
+  const seen = new Set(fields.map(promptWordKey));
+  for (const part of promptParts(related)) {
+    const key = promptWordKey(part);
+    if (!key || seen.has(key)) continue;
+    fields.push(part.trim());
+    seen.add(key);
+  }
+  return {...tag, raw:fields.join(", ")};
 }
 
 // Compare complete comma-separated tags without collapsing punctuation or weights.
@@ -52,6 +77,23 @@ function promptParts(text) {
   return promptFields(text || "").map(field=>field.part);
 }
 
+// Match the generator's visible indices. Empty fields belong to the next
+// separator so a removal preserves the remaining punctuation and line breaks.
+function visiblePromptFields(text) {
+  const fields=[];
+  let pending="";
+  for (const {part,separator} of promptFields(text)) {
+    if (!part.trim()) { pending+=separator+part; continue; }
+    fields.push({separator:pending+separator,part});
+    pending="";
+  }
+  return fields;
+}
+
+function joinPromptFields(fields) {
+  return fields.map(({separator,part},i)=>(i ? separator : "")+part).join("").trim();
+}
+
 function filterPrompt(text, keep) {
   const fields = promptFields(text), kept = fields.filter(({part})=>keep(promptWordKey(part)));
   if (fields.length === kept.length) return text;
@@ -82,12 +124,19 @@ function negativeFilter() {
   const blocked=new Set([...promptTokens(negativeInput.value)].map(conflictKey));
   return key=>{
     const name=conflictKey(key);
-    return blocked.has(name) || (blocked.has("multiple boys") && /^(?:[2-9]|\d{2,})\+?boys$/.test(name));
+    return blocked.has(name) || outfitPanel.blocks(name) ||
+      (blocked.has("multiple boys") && /^(?:[2-9]|\d{2,})\+?boys$/.test(name));
   };
 }
 
-function displayEffectivePrompt() {
+function manualPromptFilter(source) {
   const blocked=negativeFilter();
+  if (!r18Library.masksSafe([...state.selected.values()],source,blocked)) return blocked;
+  return key=>conflictKey(key)==="safe" || blocked(key);
+}
+
+function displayEffectivePrompt() {
+  const blocked=manualPromptFilter(state.promptSource);
   const text=filterPrompt(state.promptSource,key=>!blocked(key));
   if (els.finalPromptInput.value!==text) {
     editOrigin=null;
@@ -98,7 +147,7 @@ function displayEffectivePrompt() {
 // Edits to the visible text must not delete hidden picks. Anchor each hidden
 // token to the next surviving visible word, falling back to its old position.
 function mergeVisibleEdit(source, text) {
-  const blocked=negativeFilter();
+  const blocked=manualPromptFilter(source);
   const before=promptFields(source);
   if (!before.some(field=>blocked(promptWordKey(field.part)))) return text;
   if (text===filterPrompt(source,key=>!blocked(key))) return source;
@@ -117,16 +166,16 @@ function mergeVisibleEdit(source, text) {
   return next.map(({part,separator},i)=>i ? (separator || ", ")+part : part.trimStart()).join("");
 }
 
-// Card IDs and individual words are independent choices. Keep the number of
-// occurrences a preset supplies so overlapping cards don't imply a word pick.
+// Automatic composition writes one occurrence per key across all cards.
+// Further occurrences in hand-edited text are independent of the cards.
 function promptSources(tags) {
-  const words = new Set(), cards = new Map();
+  const words = new Set(), cards = new Set();
   for (const tag of tags) {
     for (const part of promptParts(tag.raw || tag.name)) {
       const key = promptWordKey(part);
       if (!key) continue;
       if (tag.type === "tag") words.add(key);
-      else cards.set(key, (cards.get(key) || 0) + 1);
+      else cards.add(key);
     }
   }
   return {words,cards};
@@ -138,8 +187,7 @@ function selectedPromptWords(tags = state.selected.values(), text = state.prompt
   for (const part of promptParts(text)) {
     const key = promptWordKey(part);
     if (!key) continue;
-    if (cards.get(key)) cards.set(key, cards.get(key) - 1);
-    else words.add(key);
+    if (!cards.delete(key)) words.add(key);
   }
   return words;
 }
@@ -163,18 +211,24 @@ function changePromptText(text, word, add) {
 function editIndependentWord(text, word, add) {
   const key = promptWordKey(word);
   if (add) return promptTokens(text).has(key) ? text : changePromptText(text,word,true);
-  let keep = promptSources(state.selected.values()).cards.get(key) || 0;
-  return filterPrompt(text,part=>part!==key || keep-- > 0);
+  const {cards} = promptSources(state.selected.values());
+  return filterPrompt(text,part=>part!==key || cards.delete(key));
 }
 
 // One highlighted word can originate in more than one chip or editable field.
 // Change copies of selected items, leaving the catalog and undo snapshots intact.
-function removePositiveWord(value, {selectedId, preserveCards = false} = {}) {
+function removePositiveWord(value, {selectedId, preserveCards = false, random = false} = {}) {
   const word = promptWordKey(value);
   const remove = text => promptTokens(text).has(word) ? changePromptText(text,word,false) : text;
+  let keepManual = false;
   for (const [tagId,tag] of state.selected) {
     if (preserveCards && tag.type !== "tag") continue;
     const original = tag.raw || tag.name || "";
+    // An unchecked manual pick can share its word with a pin or random extra.
+    if (random && !state.fixed.has(tagId)) {
+      if (promptTokens(original).has(word)) keepManual = true;
+      continue;
+    }
     const rest = remove(original);
     if (rest===original && tagId!==selectedId) continue;
     if (tagId===selectedId || !rest.split(",").some(part=>part.trim())) {
@@ -193,9 +247,10 @@ function removePositiveWord(value, {selectedId, preserveCards = false} = {}) {
   }
   for (const input of [els.rawPrefixInput,els.extraDirectionInput])
     input.value=remove(input.value);
+  if (random) els.randomExtraInput.value=remove(els.randomExtraInput.value);
   if (state.finalEdited) {
     const text = state.promptSource;
-    state.promptSource = preserveCards ? editIndependentWord(text,value,false) : remove(text);
+    if (!keepManual) state.promptSource = preserveCards ? editIndependentWord(text,value,false) : remove(text);
     markFinalPromptCurrent();
   }
   syncSelectedCards();
@@ -211,23 +266,89 @@ function removePositiveWord(value, {selectedId, preserveCards = false} = {}) {
 let editOrigin = null;
 const wordLabels = new Map();
 
-function rememberLabels(terms) {
+function rememberLabels(terms, target=wordLabels) {
   for (const [word,zh] of Object.entries(terms || {})) {
+    if (typeof zh!=="string" || !zh.trim()) continue;
     const key = promptWordKey(word);
-    if (zh && !wordLabels.has(key)) wordLabels.set(key,zh);
+    if (!key || key===promptWordKey(zh)) continue;
+    // Plain fields can inherit a weighted label from a parent card.
+    const plain=conflictKey(key);
+    const label=zh.replace(/^[（({](.+)[：:]\s*[+-]?(?:\d{1,2}|\d*\.\d+)[）)}]$/u,"$1");
+    if (!target.has(key)) target.set(key,plain===key ? label : zh);
+    if (plain!==key && !target.has(plain)) target.set(plain,label);
   }
+}
+
+// Local names belong to a single card, queue snapshot or saved work. Never
+// teach the shared dictionary a personal preset title or a whole card name.
+function promptLabelsFor(tags, ...sources) {
+  const labels=new Map();
+  for (const source of sources) rememberLabels(source,labels);
+  for (const tag of Array.isArray(tags) ? tags : []) {
+    if (!tag || typeof tag!=="object" || tag.type==="artist") continue;
+    rememberLabels(tag.tooltip_zh,labels);
+    const raw=tag.raw || tag.name;
+    if (raw && tag.name_zh && promptParts(raw).length===1)
+      rememberLabels({[raw]:tag.name_zh},labels);
+  }
+  return labels;
+}
+
+// A color is unambiguous only before a known physical feature or garment.
+// Don't translate arbitrary substrings of a sentence, a title or an artist.
+const promptColors=new Map(Object.entries({
+  black:"黑色",white:"白色",gray:"灰色",grey:"灰色",silver:"银色",gold:"金色",golden:"金色",
+  brown:"棕色",chestnut:"栗色",red:"红色",crimson:"深红色",burgundy:"酒红色",orange:"橙色",
+  yellow:"黄色",green:"绿色",teal:"蓝绿色",turquoise:"绿松石色",blue:"蓝色",navy:"藏青色",
+  indigo:"靛蓝色",violet:"紫罗兰色",purple:"紫色",lavender:"薰衣草色",pink:"粉色",ivory:"象牙白色",
+  "ice blue":"冰蓝色","sky blue":"天蓝色","navy blue":"藏青色","mint green":"薄荷绿色",
+  "rose gold":"玫瑰金色","wine red":"酒红色","plum":"梅紫色","coral":"珊瑚色"
+}));
+function coloredTermZh(key) {
+  const match=key.match(/^(?:(very long|long|short) )?(?:(pale|light|deep|dark) )?([a-z]+(?: [a-z]+)??) (hair|eyes|eyebrows|bangs|ponytail|braid|hair ribbon|ribbon|bow|hat|scarf|jacket|coat|blouse|shirt|dress|skirt|pleated skirt|gloves|socks|thighhighs|stockings|boots|lace-up boots|shoes)$/);
+  if (!match) return "";
+  const [,length,tone,color,noun]=match;
+  const shade=promptColors.get(color);
+  if (!shade || (length && noun!=="hair")) return "";
+  const name=({hair:"头发",eyes:"眼睛",eyebrows:"眉毛",bow:"蝴蝶结"})[noun] || wordLabels.get(noun);
+  if (!name) return "";
+  const prefix=tone ? (tone==="light" || tone==="pale" ? "浅" : "深") : "";
+  const subject=length ? ({"very long":"超长发",long:"长发",short:"短发"})[length] : name;
+  return (shade.startsWith(prefix) ? "" : prefix)+shade+subject;
 }
 
 function wordZh(word, local) {
   const key = promptWordKey(word);
-  // An explicit glossary can name emoticons such as @_@. Never infer artist translations.
-  if (local && Object.hasOwn(local,word) && local[word]) return local[word];
-  if (!key || key.startsWith("@")) return "";
-  return wordLabels.get(key) || wordLabels.get(conflictKey(key)) || "";
+  if (!key) return "";
+  const plain=conflictKey(key);
+  if (local) {
+    for (const k of [word,key,plain]) {
+      const label=local instanceof Map ? local.get(k) : Object.hasOwn(local,k) && local[k];
+      if (typeof label==="string" && label.trim() && promptWordKey(label)!==plain) return label;
+    }
+  }
+  if (plain.startsWith("@") && plain!=="@ @") return "";
+  const exact=wordLabels.get(key) || wordLabels.get(plain);
+  if (exact) return exact;
+  // Compose a translation only when every term is known. Leave an unfamiliar
+  // name or a sentence intact rather than guessing its meaning from one noun.
+  if (plain.startsWith("(") && plain.endsWith(")") && plain.includes(",")) {
+    const group=plain.slice(1,-1).replace(/:\s*[+-]?[\d.]+$/,"");
+    const parts=promptParts(group).map(part=>wordZh(part.trim(),local));
+    if (parts.length && parts.every(Boolean)) return parts.join("、");
+  }
+  const term=plain.replace(/[.!?]+$/,"");
+  return wordLabels.get(term) || coloredTermZh(term);
+}
+
+function promptWordLabel(raw, local) {
+  const text=raw.replace(/\\([()])/g,"$1");
+  const zh=wordZh(raw,local);
+  return {zh,name:zh && zh!==text ? text+" · "+zh : text};
 }
 
 function tagZh(tag) {
-  if (tag.name_zh) return tag.name_zh;
+  if (tag.name_zh && promptWordKey(tag.name_zh)!==promptWordKey(tag.name)) return tag.name_zh;
   if (tag.type==="artist" || tag.removeNegative) return "";
   const raw = tag.raw || tag.name || "";
   return wordZh(raw,tag.tooltip_zh) || wordZh(tag.name);
@@ -236,13 +357,13 @@ function tagZh(tag) {
 function promptTag(raw, zh, sourceGroup) {
   const key = promptWordKey(raw);
   return {id:"prompt-tag-"+encodeURIComponent(key), type:"tag", raw, name:raw,
-    name_zh:zh || wordZh(raw), source:"Prompt Tags", source_group:sourceGroup, tooltip_tags:[raw]};
+    name_zh:wordZh(raw,zh ? {[raw]:zh} : null), source:"Prompt Tags", source_group:sourceGroup, tooltip_tags:[raw]};
 }
 
 function reconcilePositiveTags(origin) {
   const fields = promptParts(state.promptSource).map(part=>part.trim()).filter(Boolean);
   const values = new Map(fields.map(raw=>[promptWordKey(raw),raw]));
-  const picks = new Map(), singles = new Map(), claimed = new Map();
+  const picks = new Map(), singles = new Map(), claimed = new Map(), cardWords = new Set();
   function claim(key) {
     claimed.set(key,(claimed.get(key) || 0)+1);
   }
@@ -261,8 +382,9 @@ function reconcilePositiveTags(origin) {
     // preset was removed, its remaining words become editable single chips.
     if (!keys.length || !keys.every(key=>values.has(key))) continue;
     picks.set(tag.id,tag);
-    keys.forEach(claim);
+    for (const key of keys) cardWords.add(key);
   }
+  cardWords.forEach(claim);
   const used = new Set();
   for (const raw of fields) {
     const key = promptWordKey(raw);
@@ -279,7 +401,7 @@ function reconcilePositiveTags(origin) {
     } else if (!old) {
       const base = basePromptKey(key);
       const expression = expressionLibrary.load().items.find(row=>row.en===base);
-      tag = promptTag(raw, expression?.zh || wordLabels.get(base),expression ? "expression" : "editor");
+      tag = promptTag(raw, expression?.zh,expression ? "expression" : "editor");
       if (/^@\S/.test(raw)) {
         const known = artistView.visibleArtist(key);
         tag = known ? {...known,raw} : {...tag,type:"artist",name:raw.slice(1)};
@@ -302,11 +424,7 @@ function syncEditedPrompt() {
   syncTooltipWords();
   r18Library.sync();
   studioDraft.schedule();
-}
-
-function updatePromptFromState(force = false, editingPrefix = false) {
-  if (!editingPrefix && r18Library.alignPrefix() && state.finalEdited && !force) markFinalPromptCurrent();
-@@ANIMA_BASE 278 280
+@@ANIMA_BASE 275 280
     state.promptSource = buildPrompt();
 @@ANIMA_BASE 281 283
   displayEffectivePrompt();
@@ -372,6 +490,7 @@ function editCardPrompt(text, card, removing) {
 @@ANIMA_BASE 730 733
   if (tag.type==="artist") tag = artistView.selectedByKey(promptWordKey(tag.raw)) || tag;
   const removing = state.selected.has(tag.id);
+  tag = removing ? state.selected.get(tag.id) : materialSelection(tag);
   // These are alternative recipes. Replace the previous whole preset only.
   // A character's own work tag, individual picks and free text stay intact.
   if (!removing && workStyles.isPreset(tag)) {
@@ -420,25 +539,33 @@ function chipLabel(name, zh) {
   return escapeHtml(name.slice(0,-suffix.length)) + '<span class="tag-translation">' + escapeHtml(suffix) + '</span>';
 }
 
-function removableChip(name, zh, title, removeLabel, onRemove) {
+// Trials and queued jobs share the same chip and optional removal action.
+function promptWordChip(raw, labels, removePrefix="", onRemove) {
+  const {name,zh}=promptWordLabel(raw,labels);
+  return tagChip(name,zh,raw,removePrefix+name,onRemove);
+}
+
+function tagChip(name, zh, title, removeLabel, onRemove) {
   const chip = document.createElement("span");
   chip.className = "chip";
   const label = document.createElement("span");
   label.title = title;
   label.innerHTML = chipLabel(name,zh);
+  chip.append(label);
+  if (!onRemove) return chip;
   const remove = document.createElement("button");
   remove.type = "button";
   remove.innerHTML = studioIcon("close");
   remove.title = removeLabel;
   remove.setAttribute("aria-label",removeLabel);
   remove.addEventListener("click",onRemove);
-  chip.append(label,remove);
+  chip.append(remove);
   return chip;
 @@ANIMA_BASE 746 750
   // Surface a restored outfit first without changing prompt order.
   const positive = promptOrder([...state.selected.values()]);
   const selected = [...positive.filter(isCharacterOutfit), ...positive.filter(tag => !isCharacterOutfit(tag)),
-    ...r18Library.negativeChips()];
+    ...r18Library.negativeChips(), ...outfitPanel.negativeChips()];
   const labelFor = selectionLabeler(selected);
   artistView.renderString();
   byId("selectedCount").textContent = selected.length;
@@ -450,7 +577,7 @@ function removableChip(name, zh, title, removeLabel, onRemove) {
   }
   for (const tag of selected) {
     const name = isCharacterOutfit(tag) ? "服装组合 · " + displayName(tag) : labelFor(tag);
-    const chip = removableChip(name,tagZh(tag),name+" · "+tag.raw,"移除 "+labelFor(tag,tag.name),
+    const chip = tagChip(name,tagZh(tag),name+" · "+tag.raw,"移除 "+labelFor(tag,tag.name),
       tag.removeNegative || (()=>toggleTag(tag)));
     els.selectedChips.append(chip);
   }
@@ -475,13 +602,15 @@ function renderFixedTags(labelFor = selectionLabeler(state.selected.values())) {
   els.selectedModePanel.classList.toggle("hidden",!selected);
   byId("selection").classList.toggle("pinning",!selected);
   byId("selectedResize").setAttribute("aria-controls", selected ? "selectedChips" : "fixedTagsList");
-  byId("selectedResize").hidden = !state.selected.size && !(selected && r18Library.negativeChips().length);
+  byId("selectedResize").hidden = !state.selected.size && !(selected &&
+    (r18Library.negativeChips().length || outfitPanel.active));
 @@ANIMA_BASE 796 797
   els.selectedModeBtn.setAttribute("aria-pressed", String(selected));
   els.randomModeBtn.setAttribute("aria-pressed", String(!selected));
   byId("manualActions").hidden = !selected;
   byId("randomActions").hidden = selected;
-  if (!selected) randomMixer.sync();
+  studioQueue.placeStop();
+  randomMixer.sync();
   r18Library.sync();
   document.querySelector(".editor-scroll").scrollTop = 0;
 }
@@ -516,6 +645,7 @@ els.randomExtraInput.addEventListener("input",()=>{ randomMixer.sync(); r18Libra
 
 function restoreDraft(draft, reconcile=false) {
   r18Library.restore(draft.r18);
+  outfitPanel.restore(draft.outfit);
   state.selected=new Map(draft.tags.map(tag=>[tag.id,tag]));
   state.fixed=new Set(draft.fixed || []);
   els.rawPrefixInput.value=draft.prefix;
@@ -538,19 +668,18 @@ function restoreDraft(draft, reconcile=false) {
 
 function captureDraft() {
   return {tags:[...state.selected.values()],fixed:[...state.fixed],final:state.promptSource,
-    r18:r18Library.snapshot(),
+    r18:r18Library.snapshot(),outfit:outfitPanel.snapshot(),
     prefix:els.rawPrefixInput.value,extra:els.extraDirectionInput.value,edited:state.finalEdited,
     negative:negativeInput.dataset.custom==="true" ? negativeInput.value : undefined,
     negativeOpen:Boolean(byId("negativeEdit").open),mode:byId("manualActions").hidden ? "random" : "selected"};
 }
 
 @@ANIMA_BASE 1223 1225
+  outfitPanel.restore();
   r18Library.clearNegativePicks();
   state.fixed.clear();
   syncSelectedCards();
-@@ANIMA_BASE 1230 1234
-// Don't eat an unfinished word such as "safety" while the user is typing.
-els.rawPrefixInput.addEventListener("input", e => updatePromptFromState(false, e.isComposing || e.inputType==="insertText"));
+@@ANIMA_BASE 1230 1235
 els.rawPrefixInput.addEventListener("change", () => updatePromptFromState());
 @@ANIMA_BASE 1235 1236
 els.finalPromptInput.addEventListener("input", event => {

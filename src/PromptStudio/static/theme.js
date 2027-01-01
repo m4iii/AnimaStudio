@@ -23,15 +23,18 @@
     } catch { /* Keep the session choice if storage is unavailable. */ }
     apply();
   }
+  function choose(value) {
+    if (!Object.hasOwn(next,value)) throw Error("未知主题");
+    mode=value;
+    apply();
+    try { localStorage.setItem(key,mode); }
+    catch { if (control) control.title+="（仅本页生效）"; }
+  }
+  window.studioTheme={choose};
   function bind() {
     control = document.getElementById("themeToggle");
     apply();
-    control.addEventListener("click",() => {
-      mode = next[mode];
-      apply();
-      try { localStorage.setItem(key,mode); }
-      catch { control.title += "（仅本页生效）"; }
-    });
+    control?.addEventListener("click",()=>choose(next[mode]));
   }
   restore();
   function systemChanged() {

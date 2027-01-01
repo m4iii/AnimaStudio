@@ -9,7 +9,6 @@ import os
 from pathlib import Path
 import re
 import sqlite3
-import subprocess
 import tempfile
 import threading
 import time
@@ -573,8 +572,7 @@ def register(app,repo):
     def reveal_api():
         path=hub().local_path(request.get_json().get("filename"))
         try:
-            explorer=Path(os.environ.get("SystemRoot",r"C:\Windows"))/"explorer.exe"
-            subprocess.Popen([str(explorer),"/select,",str(path)],shell=False)
+            controls.show_in_explorer(path)
         except OSError:
             return jsonify(error="无法打开资源管理器，请复制本地路径。"),503
         return jsonify(ok=True)

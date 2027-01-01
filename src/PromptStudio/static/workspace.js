@@ -3,23 +3,28 @@
 const studioWorkspace = (() => {
   const history = [];
   const inputs = {image_width:"imageWidthInput", image_height:"imageHeightInput", steps:"stepsInput", cfg:"cfgInput"};
+  const controlsById=Object.fromEntries([...Object.values(inputs),"seedValue","lockSeed","manualActions",
+    "excludeMale","agentUndo","settings"].map(id=>[id,byId(id)]));
+  const {seedValue,lockSeed,manualActions,excludeMale,agentUndo}=controlsById;
 
   function settings() {
     return {...generationInputs(),
-      seed:byId("lockSeed").checked ? byId("seedValue").value.trim() : null};
+      seed:lockSeed.checked ? seedValue.value.trim() : null};
   }
 
   function read() {
+    const {negative_prompt, workflow_id} = promptOptions();
     const tags = [...state.selected.values()].map(tag => ({
       id:tag.id, type:tag.type || "tag", name:tag.name, name_zh:tag.name_zh || "",
       raw:tag.raw || tag.name, source_group:tag.source_group || ""
     }));
     return {
+      ...(typeof studioOperations==="undefined" ? {} : studioOperations.describe()),
       tags, fixed:[...state.fixed], prefix:els.rawPrefixInput.value, extra:els.extraDirectionInput.value,
-      prompt:els.finalPromptInput.value, edited:state.finalEdited, negative:negativeInput.value,
-      negative_custom:negativeInput.dataset.custom === "true", workflow:currentWorkflowId(),
-      exclude_male:byId("excludeMale").getAttribute("aria-pressed") === "true",
-      mode:byId("manualActions").hidden ? "random" : "selected",
+      prompt:els.finalPromptInput.value, edited:state.finalEdited, negative:negative_prompt ?? negativeInput.value,
+      negative_custom:negative_prompt!==undefined, workflow:workflow_id,
+      exclude_male:excludeMale.getAttribute("aria-pressed") === "true",
+      mode:manualActions.hidden ? "random" : "selected",
       mix:randomMixer.describe(), batch_count:Number(els.batchCountInput.value) || null,
       submit_to_comfyui:Boolean(els.randomSubmitComfyInput.checked), random_extra:els.randomExtraInput.value,
       settings:settings(), loras:localControls.workspaceLoras(), can_watch_task:!!state.taskTracking,
@@ -28,13 +33,20 @@ const studioWorkspace = (() => {
 
   // Preserve the input strings too, including a temporarily empty numeric control.
   function controls() {
-    const values = {seed:byId("seedValue").value, locked:byId("lockSeed").checked};
-    for (const [key,id] of Object.entries(inputs)) values[key] = byId(id).value;
+    const values = {seed:seedValue.value, locked:lockSeed.checked};
+    for (const [key,id] of Object.entries(inputs)) values[key] = controlsById[id].value;
     return values;
   }
 
-  function fingerprint(snapshot) {
-    return JSON.stringify([snapshot, controls(),randomMixer.snapshot(),els.batchCountInput.value]);
+  // Compare the source fields, not the derived prompts or library DOM. In particular
+  // moving between pages does not invalidate undo or recompute the random plan.
+  function fingerprint() {
+    return JSON.stringify([controls(),localControls.snapshot(),randomMixer.snapshot(),randomMixer.previewPrompt,
+      els.batchCountInput.value,els.manualCount.value,els.randomExtraInput.value,els.randomSubmitComfyInput.checked,
+      els.submitComfyInput.checked,els.rawPrefixInput.value,els.extraDirectionInput.value,els.finalPromptInput.value,
+      state.promptSource,state.finalEdited,negativeInput.value,negativeInput.dataset.custom,
+      excludeMale.getAttribute("aria-pressed"),manualActions.hidden,currentWorkflowId(),outfitPanel.snapshot(),
+      [...state.fixed],Array.from(state.selected.values(),t=>[t.id,t.raw,t.name,t.name_zh])]);
   }
 
   function writeControls(values) {
@@ -47,7 +59,7 @@ const studioWorkspace = (() => {
       byId("negativeEdit").open = true;
     }
     for (const [key,id] of Object.entries(inputs)) {
-      if (key in values) byId(id).value = String(values[key]);
+      if (key in values) controlsById[id].value = String(values[key]);
     }
     if ("seed" in values) {
       localControls.restoreSeed(values.seed ?? byId("seedValue").value, values.locked ?? values.seed !== null);
@@ -57,10 +69,10 @@ const studioWorkspace = (() => {
   function updateHistory(key) {
     // A later hand edit must never be lost by restoring an older Agent snapshot.
     if (history.length && history.at(-1).after !== key) history.length = 0;
-    byId("agentUndo").hidden = !history.length;
+    agentUndo.hidden = !history.length;
   }
 
-  function writePanel(patch, mix) {
+  function writePanel(patch, mix, alreadyRendered=false) {
     if ("fixed" in patch) state.fixed=new Set(patch.fixed);
     if ("random_extra" in patch) {
       els.randomExtraInput.value=patch.random_extra;
@@ -69,13 +81,14 @@ const studioWorkspace = (() => {
     if ("batch_count" in patch) els.batchCountInput.value=String(patch.batch_count);
     if ("submit_to_comfyui" in patch) els.randomSubmitComfyInput.checked=patch.submit_to_comfyui;
     randomMixer.restore(mix);
-    renderFixedTags();
-    setMode(patch.mode || "random");
+    if (!alreadyRendered) renderFixedTags();
+    if ((patch.mode || "random")!==(manualActions.hidden ? "random" : "selected")) setMode(patch.mode || "random");
     updateActionLabels();
     studioDraft.schedule();
   }
 
   function restore(before) {
+    if (before.editor) return studioOperations.restore(before.editor);
     if (!before.panelOnly) {
       restoreDraft(before.draft);
       writeControls(before.values);
@@ -85,14 +98,14 @@ const studioWorkspace = (() => {
   }
 
   function undo() {
-    updateHistory(fingerprint(read()));
+    updateHistory(fingerprint());
     if (!history.length) throw Error("草稿已变化，没有可撤销的 Agent 操作");
     restore(history.pop().before);
-    updateHistory(fingerprint(read()));
+    updateHistory(fingerprint());
     announce("已撤销上一步 Agent 操作");
   }
 
-  function mergeTags(before, command) {
+  function mergedDraft(before, command) {
     const drop = new Set(command.remove);
     const retained = before.tags.filter(t => !drop.has(t.id));
     const next = new Map(retained.map(t => [t.id,t]));
@@ -102,30 +115,30 @@ const studioWorkspace = (() => {
       // Remove only complete, unweighted tokens that no retained chip or field needs.
       const removed = promptTokens(tagPromptValues(before.tags.filter(t => drop.has(t.id))).join(","));
       if (removed.size) {
-        final = final.split(",").filter(part => {
-          const key = promptWordKey(part);
+        final = filterPrompt(final,key => {
           return !removed.has(key) || protectedWords.has(key);
-        }).join(",").trimStart();
+        });
       }
     }
     const words = before.edited ? promptTokens(final) : new Set(protectedWords);
     const independent = selectedPromptWords(retained, before.edited ? final : "");
     for (const key of promptTokens([before.prefix,before.extra].join(","))) independent.add(key);
-    for (const tag of command.add) {
-      if (next.has(tag.id)) continue;
+    for (const item of command.add) {
+      if (next.has(item.id)) continue;
+      const tag = materialSelection(item);
       if (tag.type === "tag") {
         const key = promptWordKey(tag.raw);
         if (independent.has(key)) continue;
         independent.add(key);
       }
       next.set(tag.id,tag);
-      for (const part of tag.raw.split(",")) {
+      for (const part of promptParts(tag.raw)) {
         const key = promptWordKey(part);
         if (before.edited && key && !words.has(key)) final = changePromptText(final,part.trim(),true);
         words.add(key);
       }
     }
-    restoreDraft({...before, tags:[...next.values()], final:before.edited ? final : null, mode:"selected"});
+    return {...before, tags:[...next.values()], final:before.edited ? final : null, mode:"selected"};
   }
 
   function apply(command) {
@@ -138,7 +151,7 @@ const studioWorkspace = (() => {
       }
       return;
     }
-    const start = fingerprint(read());
+    const start = fingerprint();
     updateHistory(start);
     const configure=command.action==="configure";
     const next=configure ? randomMixer.prepare(command.patch) : null;
@@ -152,11 +165,11 @@ const studioWorkspace = (() => {
     const targetsNegative = "exclude_male" in command.settings;
     const hasSettings = Object.keys(command.settings).some(key=>key!=="exclude_male");
     try {
-      if (!configure && command.action !== "settings") mergeTags(before.draft,command);
+      if (!configure && command.action !== "settings") restoreDraft(mergedDraft(before.draft,command));
       writeControls(command.settings);
       if (configure) writePanel(command.patch,next);
       if (hasSettings) byId("settings").open = true;
-      const after = fingerprint(read());
+      const after = fingerprint();
       if (after !== start) {
         history.push({before,after});
         if (history.length > 12) history.shift();
@@ -177,13 +190,13 @@ const studioWorkspace = (() => {
       announce(after === start ? "工作区已有这些内容" : "Agent 已更新" + changes + (overlay ? "，回到工作区即可查看" : ""));
     } catch (error) {
       restore(before);
-      updateHistory(fingerprint(read()));
+      updateHistory(fingerprint());
       throw error;
     }
   }
 
   const base = "/api/agent/";
-  let client, stream, revision, lastSent, ack, lastAck;
+  let client, stream, revision, lastSent, lastState, lastMeta, ack, lastAck;
   let sending = false, focused = false, paused = false, dirty = false;
   let timer, retry, watch, failures = 0;
 
@@ -196,6 +209,7 @@ const studioWorkspace = (() => {
   function reconnect() {
     stream?.close();
     stream = null;
+    if (state.taskQueueEvents) studioQueue.offline();
     if (paused || retry) return;
     retry = setTimeout(() => {
       retry = null;
@@ -204,31 +218,84 @@ const studioWorkspace = (() => {
     },Math.min(1000 * 2 ** failures++, 15000));
   }
 
-  function receive(event) {
+  let inFlight=false, waitingEvent=null;
+  async function receive(event) {
     const command = JSON.parse(event.data);
-    if (paused) return;
+    if (paused || inFlight) return;
+    // The next SSE event may arrive before the HTTP response carrying our new revision.
+    if (sending) { waitingEvent=event;return; }
     if (command.id === lastAck?.ack) {
       ack = lastAck;
     } else {
-      let error = "";
-      try {
+      let error = "", result;
+      function current() {
+        if (paused) throw Error("工作区已关闭");
         if (Date.now() >= command.expires * 1000) throw Error("操作已过期，请重新发送");
-        if (revision !== command.revision || lastSent !== fingerprint(read())) {
+        if (revision !== command.revision || lastSent !== fingerprint()) {
           throw Error("工作区刚刚被修改，已保留手动编辑");
         }
-        apply(command);
+      }
+      inFlight=true;
+      try {
+        current();
+        if (command.action==="operation") {
+          const commit = change=>{
+            // Synchronous commit after any slow lookups. A failed change has no undo entry.
+            current();
+            const before={editor:studioOperations.capture()};
+            try {
+              const value=randomMixer.transaction(()=>change({mergedDraft,writeControls,writePanel}));
+              const after=fingerprint();
+              if (after!==lastSent) {
+                history.push({before,after});
+                if (history.length>12) history.shift();
+              }
+              updateHistory(after);
+              return value;
+            } catch(error) {
+              randomMixer.transaction(()=>restore(before));
+              throw error;
+            }
+          };
+          result=await studioOperations.run(command.operation,command.arguments,{current,commit});
+        } else apply(command);
       } catch (err) {
         error = err.message;
         announce(error);
+      } finally {
+        inFlight=false;
       }
-      ack = lastAck = {ack:command.id,error};
+      ack = lastAck = {ack:command.id,error,result};
     }
-    sync();
+    return sync();
   }
 
   function listen() {
-    const events = stream = new window.EventSource(base + "events?client_id=" + client);
-    events.onopen = () => { failures = 0; };
+    const push=state.taskQueueEvents && window.EventSource.prototype.addEventListener &&
+      typeof studioQueue!=="undefined" && studioQueue.event;
+    const events = stream = new window.EventSource(base + "events?client_id=" + client + (push ? "&queue=1" : ""));
+    events.onopen = () => {
+      if (stream!==events) return;
+      failures = 0;
+      window.studioResults?.pull();
+    };
+    if (push) for (const type of ["queue","queue-progress"]) {
+      events.addEventListener(type,e=>{
+        if (stream!==events) return;
+        try {
+          push(JSON.parse(e.data),type==="queue-progress");
+        } catch {
+          // An unreadable or out-of-sequence delta needs a new snapshot.
+          reconnect();
+        }
+      });
+    }
+    events.addEventListener?.("results",e=>{
+      if (stream===events) window.studioResults?.notice(Number(e.data));
+    });
+    events.addEventListener?.("queued",e=>{
+      if (stream===events && /^[a-f0-9]{32}$/.test(e.data)) studioTasks.watch("generate",e.data,0);
+    });
     events.onmessage = receive;
     events.onerror = () => {
       if (stream === events) reconnect();
@@ -236,31 +303,51 @@ const studioWorkspace = (() => {
   }
 
   async function sync() {
-    if (paused || retry) return;
+    if (paused || retry || inFlight || !client) return;
     if (sending) { dirty = true; return; }
-    const snapshot = read();
-    const key = fingerprint(snapshot);
+    const key = fingerprint();
+    const meta=JSON.stringify([state.activeGroup,els.workspace.classList.contains("gallery-mode"),state.galleryTrash,state.galleryFavorites,state.taskTracking]);
     updateHistory(key);
-    if (stream && key === lastSent && !ack && !focused) return;
+    if (stream && key === lastSent && lastMeta===meta && !ack && !focused) return;
     const pending = ack, focus = focused;
+    const snapshot={...read(),undo_depth:history.length};
+    const payload={client_id:client,focused:focus,...pending};
+    if (window.studioResults?.scope) payload.result_scope=window.studioResults.scope;
+    if (stream && lastState) {
+      payload.base_revision=revision;
+      payload.delta={};
+      for (const [name,value] of Object.entries(snapshot)) {
+        const old=lastState[name];
+        if (value!==old && (typeof value!=="object" || JSON.stringify(value)!==JSON.stringify(old))) {
+          payload.delta[name]=value;
+        }
+      }
+    } else payload.state=snapshot;
     sending = true;
     focused = false;
     try {
       const response = await studioRequest(base + "sync", {
         method:"POST", headers:{"Content-Type":"application/json"},
         signal:window.AbortSignal?.timeout?.(8000),
-        body:JSON.stringify({client_id:client, focused:focus, ...pending,
-          state:{...snapshot,undo_depth:history.length}})
+        body:JSON.stringify(payload)
       });
       if (!response.ok) throw Error("工作区同步失败 (" + response.status + ")");
-      revision = (await response.json()).revision;
+      const responseData=await response.json();
+      revision = responseData.revision;
+      lastState=responseData.delta ? snapshot : null;
       lastSent = key;
+      lastMeta = meta;
       if (ack === pending) ack = null;
       if (!paused && !stream) listen();
     } catch {
       reconnect();
     } finally {
       sending = false;
+      if (waitingEvent) {
+        const next=waitingEvent;
+        waitingEvent=null;
+        if (!retry && !paused) void receive(next);
+      }
       if (dirty) { dirty = false; schedule(0); }
     }
   }
@@ -274,6 +361,8 @@ const studioWorkspace = (() => {
       sync();
     };
     for (const name of ["input","change","click"]) document.addEventListener(name,() => schedule(),true);
+    localControls.subscribe?.(()=>schedule());
+    studioDraft.onChange?.(()=>schedule());
     window.addEventListener("focus",() => { focused = true; schedule(0); });
     window.addEventListener("pagehide",() => {
       paused = true;
@@ -283,6 +372,7 @@ const studioWorkspace = (() => {
       clearInterval(watch);
       stream?.close();
       stream = null;
+      if (state.taskQueueEvents) studioQueue.offline(true);
       studioRequest(base + "close",{method:"POST", keepalive:true, headers:{"Content-Type":"application/json"},
         body:JSON.stringify({client_id:client})}).catch(()=>{});
     });
@@ -290,14 +380,14 @@ const studioWorkspace = (() => {
       if (!paused) return;
       paused = false;
       focused = document.hasFocus?.() ?? true;
-      watch = setInterval(sync,2500);
+      watch = setInterval(sync,30000);
       sync();
     });
-    // Also notice asynchronous changes (e.g. loading a LoRA). Unchanged drafts send no traffic.
-    watch = setInterval(sync,2500);
+    // Events cover normal changes. Rare fallback only for silent programmatic updates.
+    watch = setInterval(sync,30000);
     sync();
   }
 
-  return {start};
+  return {start,schedule};
 })();
 

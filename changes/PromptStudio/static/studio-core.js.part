@@ -15,8 +15,12 @@ const groupNames = {artist:"画风", character:"角色", clothing:"服装", scen
   promptSource: "", // Full positive text, before the non-destructive negative filter.
 @@ANIMA_BASE 26 28
   galleryTrash: false,
+  galleryFavorites: false,
   galleryRequest: 0,
-@@ANIMA_BASE 28 49
+  galleryQuery: "",
+  galleryPageSize: 24,
+@@ANIMA_BASE 32 44
+@@ANIMA_BASE 47 49
 @@ANIMA_BASE 50 51
   facetSidebar: document.querySelector("#facetSidebar"),
 @@ANIMA_BASE 53 56
@@ -91,4 +95,17 @@ function studioSignal() {
 
 function writeClipboard(text) {
   return navigator.clipboard.writeText(text);
+}
+
+function writeClipboardImage(img) {
+  // Copy the decoded original, independent of the CSS zoom, rotation and crop.
+  const canvas=document.createElement("canvas");
+  canvas.width=img.naturalWidth;
+  canvas.height=img.naturalHeight;
+  canvas.getContext("2d").drawImage(img,0,0);
+  // Start the clipboard write in the click handler, while user activation is live.
+  const png=new Promise((resolve,reject)=>{
+    canvas.toBlob(blob=>blob ? resolve(blob) : reject(new Error("PNG 编码失败")),"image/png");
+  });
+  return navigator.clipboard.write([new ClipboardItem({"image/png":png})]);
 }

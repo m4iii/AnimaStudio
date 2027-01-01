@@ -7,6 +7,7 @@ from urllib.parse import unquote
 
 from flask import jsonify, send_file
 
+from . import gallery_previews
 from .image_cache import read_metadata, url_digest
 from .tools_library import preview_key
 
@@ -114,7 +115,10 @@ def _preview(path, cache, tags, root, remaining):
     return mime, raw
 
 
-def preview_batch(paths, cache, tags):
+GALLERY_THUMB = re.compile(r"/generated-(assets|trash)/([^?]+)\?thumb=(small|card)&v=([0-9a-f-]{1,80})")
+
+
+def preview_batch(paths, cache, tags, gallery=None):
     if not isinstance(paths, list) or not 0 < len(paths) <= MAX_COUNT or not all(
         isinstance(p, str) and 0 < len(p) <= 2048 for p in paths
     ):
@@ -124,7 +128,13 @@ def preview_batch(paths, cache, tags):
     images = []
     for path in paths:
         try:
-            result = _preview(path, cache, tags, root, remaining) if remaining else None
+            match = GALLERY_THUMB.fullmatch(path) if gallery and remaining else None
+            if match:
+                source = gallery.gallery_image(unquote(match[2]), trash=match[1] == "trash")
+                data = gallery_previews.thumbnail(source, match[4], small=match[3] == "small")
+                result = ("image/jpeg", data) if data and len(data) <= min(MAX_IMAGE, remaining) else None
+            else:
+                result = _preview(path, cache, tags, root, remaining) if remaining else None
         except (OSError, ValueError, RuntimeError, AttributeError):
             result = None
         if result is None:

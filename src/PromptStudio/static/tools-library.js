@@ -38,24 +38,18 @@ const toolsLibrary = (() => {
     }
     data.categoriesBySource = categoriesBySource;
     data.localFacets = communityFilters.build(data.items,searchKey);
+    // Build contiguous sections once. Preserve the source's first category
+    // and the original order inside it, including the order of previews.
+    data.items = groupedRows(data.items);
     return data;
   }
 
   // Switching libraries changes the collection being browsed. It doesn't add
   // a filter to the current collection, and it survives clearing the filters.
   let sourceId="qianteng";
-  // The primary section is a location within one library. It survives
-  // clearing refinements but never carries over to another source.
-  let category="";
-  function selectCategory(value) {
-    if (category===value) return;
-    category=value;
-    syncFacetButtons("toolsCategory");
-    loadTags();
-  }
 
   function singleSource() {
-    return sourceId;
+    return allBranch()?.source || sourceId;
   }
 
   function showSources(data) {
@@ -75,7 +69,6 @@ const toolsLibrary = (() => {
         button.onclick = ()=>{
           if (sourceId===value) return;
           sourceId=value;
-          category="";
           clearCatalogFilters();
         };
         bar.append(button);
@@ -96,29 +89,19 @@ const toolsLibrary = (() => {
     return table ? {...data,directory:table.sections} : data;
   }
 
-  function facets(data,filters) {
-    showSources(data);
+  function facets(data,filters,source=singleSource(),show=true) {
+    if (show && !allBranch()) showSources(data);
     const fields = [];
-    const source = singleSource();
     const local = data.localFacets.get(source);
     const counts = data.categoriesBySource.get(source);
     if (local) fields.push(...local);
     else if (counts?.size) {
-      const names = {"姿势-基础姿势":"基础姿势","招牌梗":"招牌动作"};
-      const values = [...counts].map(([value,count])=>({value,label:names[value] || value,count}))
+      const values = [...counts].map(([value,count])=>({value,label:sectionName({source,category:value}),count}))
         .sort((a,b)=>b.count-a.count || a.label.localeCompare(b.label,"zh"));
       const field={id:"toolsCategory",label:"内容分类",total:values.length,values,searchable:true};
       if (source==="raven" && data.directory) field.buckets=catalogWords.referenceGroups(data.directory);
       fields.push(field);
     }
-    const primary=fields.findIndex(field=>field.id==="toolsCategory");
-    if (primary>=0) {
-      const field=fields[primary];
-      if (!field.values.some(v=>v.value===category)) category="";
-      const all={value:"",label:"全部",count:data.sources.find(s=>s.value===source).count};
-      fields[primary]={...field,values:[all,...field.values]};
-    } else category="";
-    delete filters.toolsCategory;
     // Reload can remove a category from a saved view.
     for (const [id,selected] of Object.entries(filters)) {
       const field = fields.find(f=>f.id===id);
@@ -146,8 +129,12 @@ const toolsLibrary = (() => {
     if (row.id===workStyles.legacyId) return [row.name,"原版 · 含作品名"];
     // Single-entry dictionaries use the English prompt as the title and the local label below.
     if (row.name_zh) return [row.name,row.name_zh];
-    if (parts.length===1 && /[\u3400-\u9fff]/.test(row.name))
-      return [parts[0].replace(/\\([()])/g,"$1"),row.source==="my_tags" ? row.name : row.tooltip_zh[parts[0]] || row.name];
+    if (parts.length===1) {
+      const zh=wordZh(parts[0],row.tooltip_zh);
+      if (/[\u3400-\u9fff]/.test(row.name))
+        return [parts[0].replace(/\\([()])/g,"$1"),row.source==="my_tags" ? row.name : zh || row.name];
+      if (zh && row.source!=="my_tags") return [row.name,zh];
+    }
     const pair=row.name.match(/^([^（(]+?)\s*[（(]([^）)]*[\u3400-\u9fff][^）)]*)[）)]\s*([❤\ufe0f]*)$/);
     if (pair && /[a-z]/i.test(pair[1])) return [pair[1].trim(),(pair[2].trim()+" "+pair[3]).trim()];
     return [row.name,(row.category && row.category!==row.name ? row.category : row.library)];
@@ -163,11 +150,11 @@ const toolsLibrary = (() => {
   function pickRow(row,event) {
     if (row.parts.length===1) {
       const [word]=row.parts;
-      togglePromptWord(word,row.tooltip_zh[word],row.source,event);
+      togglePromptWord(word,wordZh(word,row.tooltip_zh),row.source,event);
     } else toggleTag(preset(row));
   }
 
-  function card(row,grid=els.tagGrid) {
+  function card(row,grid=els.tagGrid,onPick,onWord) {
     const parts=row.parts;
     const [name,subtitle]=caption(row,parts);
     const pick=preset(row);
@@ -175,7 +162,7 @@ const toolsLibrary = (() => {
     const tag={...pick,name,name_zh:subtitle,tooltip_tags:parts,
       image:row.preview,cached:!!row.preview,previewAssetId:row.assetId || row.id};
     // Keep display data (including notes and local URLs) out of the draft and prompt.
-    const entry=createTagCard(tag,event=>pickRow(row,event),"暂无预览");
+    const entry=createTagCard(tag,onPick || (event=>pickRow(row,event)),"暂无预览",onWord);
     if (single) entry.dataset.word=promptWordKey(parts[0]);
     if (row.source===workStyles.source) {
       entry.dataset.workStyle=row.kind;
@@ -228,20 +215,53 @@ const toolsLibrary = (() => {
     return entry;
   }
 
+  function searchRows(items,source) {
+    const terms = state.query.trim().split(/\s+/).map(searchKey).filter(Boolean);
+    return items.filter(row=>(!source || row.source===source) &&
+      terms.every(term=>row.search.includes(term)));
+  }
+
+  // The reference dictionary and personal presets each have one directory.
+  // Count all search matches before narrowing the list to the selected folder.
+  function filterCategory(items,field,fallback="") {
+    const selected=facetValue(field);
+    const counts=new Map([["",items.length]]);
+    const rows=items.filter(row=>{
+      const value=row.category || fallback;
+      if (value) counts.set(value,(counts.get(value)||0)+1);
+      return !selected || selected===value;
+    });
+    return {rows,counts:{[field]:counts}};
+  }
+
   function render(data) {
     const source = singleSource();
     const local = data.localFacets.get(source);
-    const inSection = !local && category && data.categoriesBySource.has(source);
-    const terms = state.query.trim().split(/\s+/).map(searchKey).filter(Boolean);
-    let rows = data.items.filter(row =>
-      source===row.source && (!inSection || row.category===category) &&
-      terms.every(term=>row.search.includes(term)));
-    if (local) {
-      const filters=category ? {...state.filters,toolsCategory:new Set([category])} : state.filters;
-      rows = communityFilters.filter(rows,local,filters,els.facetFilters);
-    }
+    const matches = searchRows(data.items,source);
+    const {rows,counts} = local ? communityFilters.filter(matches,local,state.filters) :
+      filterCategory(matches,"toolsCategory");
+    state.sidebarCounts=counts;
     if (data.missing.length) announce("读取失败 · "+data.missing.join("、"));
     showCards(rows);
+  }
+
+  function sectionName(row) {
+    const name=row.browse?.toolsCategory?.[0] || row.category || "未分类";
+    if (row.source==="raven") {
+      if (name==="姿势-基础姿势") return "基础姿势";
+      if (name==="招牌梗") return "招牌动作";
+    }
+    return name;
+  }
+
+  function groupedRows(items) {
+    const groups=new Map();
+    for (const item of items) {
+      const key=item.source+"\n"+sectionName(item);
+      if (!groups.has(key)) groups.set(key,[]);
+      groups.get(key).push(item);
+    }
+    return [...groups.values()].flat();
   }
 
   function showCards(rows,emptyLibrary=false) {
@@ -259,7 +279,8 @@ const toolsLibrary = (() => {
       grid.append(node("p","grid-loading","没有匹配的条目"));
     }
     if (rows.length) catalogFlow.show({
-      items:rows,tools:state.activeGroup==="tools",card:row=>card(row),sync:syncTooltipWords,
+      items:rows,tools:catalogView()==="tools",card:row=>card(row),sync:syncTooltipWords,
+      markers:catalogMarkers(rows,sectionName),sectionTitle:groupNames[catalogView()] || "素材卡",
       previews:()=>rows.filter(row=>row.preview)
     });
   }
@@ -273,6 +294,7 @@ const toolsLibrary = (() => {
       if (!personalRequest) {
         const request=api("/api/my-tags",{cache:"no-store"}).then(data=>{
           for (const row of data.items) indexRow(row,"我的 Tag");
+          data.items=groupedRows(data.items);
           return data;
         }).catch(error=>{
           if (personalRequest===request) personalRequest=null;
@@ -283,6 +305,10 @@ const toolsLibrary = (() => {
       return personalRequest;
     },
     facets({items},filters) {
+      if (!items.some(row=>row.category)) {
+        delete filters.myTagFolder;
+        return [];
+      }
       const counts=new Map();
       for (const row of items) {
         const folder=row.category || "未分类";
@@ -290,20 +316,15 @@ const toolsLibrary = (() => {
       }
       const selected=filters.myTagFolder;
       if (selected) for (const folder of selected) if (!counts.has(folder)) selected.delete(folder);
-      if (!items.some(row=>row.category)) return [];
-      const values=[{value:"",label:"全部",count:items.length}];
-      for (const [value,count] of counts) values.push({value,label:value,count});
+      const values=[...counts].map(([value,count])=>({value,label:value,count}));
       return [{id:"myTagFolder",label:"预设分类",values,total:values.length,searchable:true}];
     },
     render({items}) {
-      const folder=facetValue("myTagFolder");
-      const terms=state.query.trim().split(/\s+/).map(searchKey).filter(Boolean);
-      const rows=items.filter(row=>(!folder || (row.category || "未分类")===folder)
-        && terms.every(term=>row.search.includes(term)));
+      const {rows,counts}=filterCategory(searchRows(items),"myTagFolder","未分类");
+      state.sidebarCounts=counts;
       showCards(rows,!items.length);
     }
   };
 
-  return {load,loadView,facets,render,personal,searchKey,preset,caption,card,singleSource,selectCategory,
-    get category(){ return category; },reset(){ pending=null; }};
+  return {load,loadView,facets,render,personal,searchKey,preset,caption,card,singleSource,sectionName,reset(){ pending=null; }};
 })();

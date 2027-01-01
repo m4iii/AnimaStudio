@@ -100,7 +100,7 @@ const artistView = (() => {
     const scope = isWordView() ? groupNames[catalogParent()]+"词条" :
       ({artist:"画师或画风", action:"姿势、动作或身体部位", expression:"表情", all:"全部素材",
         "work-styles":"作品名、别名或标签",tools:"当前词库", r18:"R18 标签"})[state.activeGroup] || groupNames[state.activeGroup];
-    els.searchInput.placeholder = "搜索"+scope;
+    els.searchInput.placeholder = "搜索"+(allBranch()?.title || scope);
     els.searchInput.setAttribute("aria-label",els.searchInput.placeholder);
     get("onlyFavorites").setAttribute("aria-pressed",String(Boolean(selected("favorite"))));
     get("ratingFilter").value = selected("stars");
@@ -111,15 +111,11 @@ const artistView = (() => {
   }
 
   function updateTools() {
-    const tools = state.activeGroup==="tools";
-    const canReset = Boolean(Object.values(state.filters).some(set=>set.size) || (!tools && (state.query ||
-      (state.sort && state.sort !== defaultSortForGroup()))));
+    const canReset = Boolean(Object.values(state.filters).some(set=>set.size) || state.query ||
+      (state.sort && state.sort!==defaultSortForGroup()));
     const sidebar = !els.facetSidebar.hidden;
-    get("clearFiltersBtn").hidden = tools || sidebar || !canReset;
-    const reset = get("resetFacets");
-    reset.hidden = !sidebar || !canReset;
-    reset.textContent = tools ? "清空筛选" : "全部重置";
-    reset.title = tools ? "保留当前词库和搜索词" : "重置搜索、排序和筛选";
+    get("clearFiltersBtn").hidden=sidebar || !canReset;
+    get("resetFacets").hidden=!sidebar || !canReset;
   }
 
   function markModes(el,active) {
@@ -259,7 +255,8 @@ const artistView = (() => {
     });
   }
 
-  async function edit(tag,change) {
+  async function edit(tag,change,checked=false) {
+    if (checked && saving.has(tag.id)) throw Error("正在保存该画师的设置");
     if (saving.has(tag.id)) return;
     saving.add(tag.id);
     try {
@@ -291,6 +288,7 @@ const artistView = (() => {
         else await loadTags(catalogFlow.index());
       }
     } catch (err) {
+      if (checked) throw err;
       report(err.message);
     } finally {
       saving.delete(tag.id);
@@ -586,7 +584,7 @@ const artistView = (() => {
       }
     });
   }
-  return {init,loadLibrary,setItems,card,drop,syncFilters,updateTools,renderString,selectedByKey,visibleArtist,
-    previewMode:()=>mode,hasReference:id=>references.has(id),
+  return {init,loadLibrary,setItems,card,drop,syncFilters,updateTools,renderString,selectedByKey,visibleArtist,edit,
+    chooseMode,previewMode:()=>mode,hasReference:id=>references.has(id),
     clearSearchCards(){searchCards.clear();},paired(){return mode==="both";}};
 })();

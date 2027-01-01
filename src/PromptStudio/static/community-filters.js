@@ -208,32 +208,29 @@ const communityFilters = (() => {
 
   // Choose one value per facet. Each counter ignores its own facet
   // so users can see which alternatives remain after all the other filters.
-  function filter(rows, fields, filters, sidebar) {
-    const columns = fields.map(({id,values})=>({
-      id, selected:filters[id], counts:new Map([["",0],...values.map(option=>[option.value,0])])
+  function filter(rows, fields, filters, distinctKeys) {
+    const columns=fields.map(({id,values})=>({
+      id,selected:filters[id],counts:new Map(["",...values.map(v=>v.value)].map(v=>[v,distinctKeys ? new Set() : 0]))
     }));
-    const active = columns.filter(column=>column.selected?.size);
-    const result = [];
+    const options=(row,id)=>row.browse?.[id] || [row.category || "未分类"];
+    const active=columns.filter(c=>c.selected?.size),result=[];
     for (const row of rows) {
-      const misses = active.filter(c=>!row.browse[c.id].some(v=>c.selected.has(v)));
+      const misses=active.filter(c=>!options(row,c.id).some(v=>c.selected.has(v)));
       if (!misses.length) result.push(row);
       if (misses.length>1) continue;
-      for (const column of misses.length ? misses : columns) {
-        // Count each row once under "全部", even for overlapping tags.
-        column.counts.set("",column.counts.get("")+1);
-        for (const value of row.browse[column.id]) {
-          column.counts.set(value,column.counts.get(value)+1);
+      const keys=distinctKeys?.(row);
+      for (const {id,counts} of misses.length ? misses : columns) {
+        for (const value of ["",...options(row,id)]) {
+          if (!counts.has(value)) continue;
+          if (keys) for (const key of keys) counts.get(value).add(key);
+          else counts.set(value,counts.get(value)+1);
         }
       }
     }
-    for (const {id,counts,selected} of columns) {
-      for (const button of sidebar.querySelectorAll('[data-facet-option="'+id+'"]')) {
-        const value=button.dataset.value, count=counts.get(value) || 0;
-        button.lastElementChild.textContent=count.toLocaleString();
-        button.disabled=!!value && !count && !selected?.has(value);
-      }
+    if (distinctKeys) for (const {counts} of columns) {
+      for (const [value,keys] of counts) counts.set(value,keys.size);
     }
-    return result;
+    return {rows:result,counts:Object.fromEntries(columns.map(({id,counts})=>[id,counts]))};
   }
   return {build,filter};
 })();

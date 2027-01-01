@@ -13,7 +13,8 @@ function hasWordView(group) {
   return typeof catalogWords!=="undefined" && ["artist","character","clothing","scene","action","all"].includes(group);
 }
 
-function textLibrary(group = state.activeGroup) {
+function textLibrary(group = catalogView()) {
+  if (group==="words-source") return allMaterials.sourceWords;
   if (isWordView(group)) return catalogWords;
   if (group === "work-styles") return workStyles;
   if (group === "expression") return expressionLibrary;
@@ -24,7 +25,8 @@ function textLibrary(group = state.activeGroup) {
 @@ANIMA_BASE 283 287
   const labels = groupNames;
   const current = catalogParent();
-  els.tagGrid.classList.toggle("combined-materials",state.activeGroup==="all" && typeof allMaterials!=="undefined");
+  els.tagGrid.classList.toggle("combined-materials",typeof allMaterials!=="undefined" &&
+    (catalogView()==="all" || !!allMaterials.combinedGroup()));
   if (current!=="tools") byId("toolSources").hidden = true;
   const modes = byId("actionModes");
   const action = current==="action", expression = state.activeGroup==="expression";
@@ -77,9 +79,11 @@ function textLibrary(group = state.activeGroup) {
     }
     button.setAttribute("aria-pressed", String(group.id === current));
     button.className = group.id === current ? "active" : "";
-    button.addEventListener("click", () => switchCatalogGroup(state.catalogViews[group.id] || group.id));
-    els.groupTabs.append(button);
-  }
+    button.addEventListener("click", () => {
+      if (current==="all" && group.id==="all" && allBranch())
+        return switchCatalogGroup(state.activeGroup,state.query,null);
+      switchCatalogGroup(state.catalogViews[group.id] || group.id);
+@@ANIMA_BASE 308 311
   if (els.groupTabs.scrollWidth>els.groupTabs.clientWidth) {
     const active = els.groupTabs.querySelector(".active");
     if (active) {
@@ -106,22 +110,47 @@ byId("actionModes").addEventListener("click", event => {
   switchCatalogGroup(view, transfer ? state.query : undefined);
 });
 
-function switchCatalogGroup(group,query) {
+// All owns independent filter/search state, but delegates data, facets and
+// rendering to exactly the same section as the corresponding top-level tab.
+const allBranches = new Map();
+function allBranch(group=state.activeGroup) {
+  return allBranches.get(group);
+}
+function catalogView(group=state.activeGroup) {
+  return allBranch(group)?.group || group;
+}
+function catalogSortKey() {
+  const branch=allBranch();
+  return state.activeGroup+(branch ? "."+branch.group+"."+(branch.source || "") : "");
+}
+
+function switchCatalogGroup(group,query,branch,choice) {
   dismissChoices();
   clearTimeout(els.searchInput._timer);
-  if (state.activeGroup===group && query===undefined) return;
-  // An expression-only lookup must not leave a failed pose query in random mode.
+  if (state.activeGroup===group && query===undefined && branch===undefined) return;
   if ((group==="expression" || isWordView(group)) && query && !state.total) state.query="";
-  state.filtersByGroup[state.activeGroup] = cloneFilters(state.filters);
-  state.queriesByGroup[state.activeGroup] = state.query;
-  if (textLibrary() || textLibrary(group)) {
+  const previous=state.activeGroup, oldView=catalogView();
+  state.filtersByGroup[previous]=cloneFilters(state.filters);
+  state.queriesByGroup[previous]=state.query;
+  let anchor=0;
+  if (branch!==undefined) {
+    if (branch) allBranches.set(group,{...branch,anchor:allBranch(group)?.anchor ?? catalogFlow.index(),query});
+    else {
+      const was=allBranch(group);
+      if (was?.query===query) anchor=was.anchor;
+      allBranches.delete(group);
+    }
+    state.filtersByGroup[group]={};
+  }
+  const view=catalogView(group);
+  if (textLibrary(oldView) || textLibrary(view) || branch!==undefined) {
     els.tagGrid.replaceChildren();
-    const cards = group==="tools" || group==="my_tags" || group==="work-styles";
-    els.tagGrid.classList.toggle("text-library",!!textLibrary(group) && !cards);
+    const cards=["tools","my_tags","work-styles"].includes(view);
+    els.tagGrid.classList.toggle("text-library",!!textLibrary(view) && !cards);
     els.tagGrid.classList.toggle("tools-library",cards);
-    els.tagGrid.classList.toggle("catalog-words",isWordView(group));
-    els.tagGrid.setAttribute("aria-label",isWordView(group) ? groupNames[catalogParent(group)]+"词条" :
-      ({"work-styles":"作品画风",tools:"扩展词库",my_tags:"我的 Tag",r18:"R18 中英标签",expression:"表情标签"})[group] || "预览列表");
+    els.tagGrid.classList.toggle("catalog-words",isWordView(view));
+    els.tagGrid.setAttribute("aria-label",allBranch(group)?.title || (isWordView(view) ? groupNames[catalogParent(view)]+"词条" :
+      ({"work-styles":"作品画风",tools:"扩展词库",my_tags:"我的 Tag",r18:"R18 中英标签",expression:"表情标签"})[view] || "预览列表"));
   }
   if (group === "tools" && catalogParent()!=="all") toolsLibrary.reset();
   if (group === "my_tags" || (typeof allMaterials!=="undefined" && catalogParent(group)==="all" && catalogParent()!=="all"))
@@ -131,6 +160,7 @@ function switchCatalogGroup(group,query) {
   if (group==="action") delete state.filters.trait;
   if (isWordView(group) && query && query!==state.queriesByGroup[group]) state.filters={};
   // A cross-section search promises matches. Drop only incompatible expression filters.
+  if (choice) setFacetChoice(choice.field,choice.value);
   if (group==="expression" && query && state.filters.expressionKind?.size &&
       !expressionLibrary.count(query,state.filters.expressionKind)) state.filters={};
   state.query = query ?? state.queriesByGroup[group] ?? "";
@@ -139,12 +169,19 @@ function switchCatalogGroup(group,query) {
   renderGroups();
   updateFilterControls();
   updateRandomFilterHint();
-  loadFacets();
-  loadTags();
+  const sidebar=els.facetFilters;
+  const target=branch && [...sidebar.querySelectorAll("[data-all-section]")].find(s=>s.dataset.allSection===branch.title);
+  const offset=target && target.getBoundingClientRect().top-sidebar.getBoundingClientRect().top;
+  loadFacets(branch!==undefined ? sidebar.scrollTop : 0,offset);
+  loadTags(anchor);
 @@ANIMA_BASE 311 316
     const value=Array.from(values || []).at(-1);
     if (value) clone[facet]=new Set([value]);
-@@ANIMA_BASE 317 330
+@@ANIMA_BASE 317 321
+function defaultSortForGroup(group = catalogView()) {
+@@ANIMA_BASE 322 325
+function sortOptionsForGroup(group = catalogView()) {
+@@ANIMA_BASE 326 330
   catalogSort.sync();
   artistView.syncFilters();
 @@ANIMA_BASE 350 359
@@ -158,13 +195,17 @@ function setFacetChoice(facet,value) {
   return true;
 }
 
-@@ANIMA_BASE 359 361
+async function loadFacets(position=0,offset) {
+  const facetSeq = ++state.facetSeq;
   state.facetData = null;
   state.sidebarCounts = null;
   els.facetFilters.refreshScope = null;
+  const search=byId("filterSearch");
+  search.value="";
+  search.oninput=null;
   byId("facetLookup").hidden = true;
   els.facetFilters.replaceChildren();
-  if (catalogParent()==="all" && typeof allMaterials!=="undefined") {
+  if (!allBranch() && catalogParent()==="all" && typeof allMaterials!=="undefined") {
     // Both modes build the category list from the same buckets as the grid.
     byId("filterSearch").value="";
     return;
@@ -172,7 +213,7 @@ function setFacetChoice(facet,value) {
   try {
     const library = textLibrary();
     const data = library ? await (library.loadView?.() ?? library.load()) :
-      await api("/api/facets?group=" + encodeURIComponent(state.activeGroup) + "&sidebar=1");
+      (allBranch() && allMaterials.combinedGroup()) || await api("/api/facets?group=" + encodeURIComponent(catalogView()) + "&sidebar=1");
     if (facetSeq === state.facetSeq) {
       if (library?.facets) {
         state.facetData = data;
@@ -180,10 +221,26 @@ function setFacetChoice(facet,value) {
         // The library may have pruned saved categories that no longer exist.
         artistView.syncFilters();
       } else renderFacetFilters(data.facets || []);
+      if (allBranch()) {
+        const sidebar=els.facetFilters;
+        const host=sidebar.querySelector(".is-current");
+        sidebar.scrollTop=position;
+        if (host) {
+          const top=host.getBoundingClientRect().top-sidebar.getBoundingClientRect().top;
+          const inset=sidebar.querySelector("[data-all-overview]")?.offsetHeight || 0;
+          const wanted=Math.max(inset,Math.min(offset ?? inset,sidebar.clientHeight-110));
+          sidebar.scrollTop+=top-wanted;
+          const picked=host.querySelector('details .facet-option.selected:not([hidden])');
+          if (picked && sidebar.clientHeight>0) {
+            const bottom=picked.getBoundingClientRect().bottom-sidebar.getBoundingClientRect().bottom;
+            if (bottom>0) sidebar.scrollTop+=bottom+8;
+          }
+        }
+      }
     }
   } catch (error) {
     if (facetSeq === state.facetSeq) {
-      els.facetSidebar.hidden = true;
+      els.facetSidebar.hidden = !allBranch();
       announce(error.message);
     }
   }
@@ -193,11 +250,10 @@ function filterKey(value) {
   return String(value).normalize("NFKC").toLowerCase().replace(/[\s_./·:()!-]+/g,"");
 }
 
-const indexedSidebars = new Set(["artist","clothing","scene","action"]);
-const actionFacets = {
-  action: {category:["姿势分类","全部姿势"]},
-  "words-action": {termCategory:["动作分类","全部动作词条"]},
-  expression: {expressionKind:["表情分类","全部表情"]}
+const indexedSidebars = new Set(["artist","character","clothing","scene","action"]);
+const facetNames = {
+  gender:"性别与主体",hair:"发色",eye:"瞳色",series:"所属作品",
+  browseTopic:"素材分类",expressionKind:"表情分类"
 };
 
 // Directories whose parent is itself a single available filter. The flat
@@ -223,20 +279,12 @@ function groupedFacetValues(values, groups, keyFor=option=>option.value) {
 }
 
 const poseMembers = new Map();
-function poseFacet(field) {
-  const values=groupedFacetValues(field.values,[
-    ["基础姿势","Basic poses",["坐姿与跪蹲","卧姿与趴姿","头部与躯干"]],
-    ["手势","Hand gestures",["手势与指向"]],
-    ["手臂姿势","Arm poses",["手臂与手位"]],
-    ["腿部姿势与移动","Legs and motion",["腿部与伸展","站立与移动"]],
-    ["日常行为","Daily actions",["日常行为","服饰与发型"]],
-    ["物体互动","Object interaction",["持物与道具"]],
-    ["多人互动","Interaction",["多人互动","亲密动作"]],
-    ["招牌动作","Signature poses",["招牌姿势"]]
-  ],item=>item.value.split(" (")[0]);
-  poseMembers.clear();
+let poseDirectory=[];
+function poseFacet(field,register=true) {
+  const values=groupedFacetValues(field.values,poseDirectory,item=>item.value.split(" (")[0]);
+  if (register) poseMembers.clear();
   for (const item of values) {
-    if (item.members) poseMembers.set(item.value,item.members);
+    if (register && item.members) poseMembers.set(item.value,item.members);
     if (item.parent && item.value.startsWith("多人互动 (")) item.label="双人与多人 (Interaction)";
     if (item.parent && item.value.startsWith("日常行为 (")) item.label="日常活动 (Daily actions)";
   }
@@ -244,26 +292,28 @@ function poseFacet(field) {
 }
 
 function sidebarCounts() {
-  if (state.activeGroup==="expression") {
+  const view=catalogView();
+  if (view==="expression") {
     const rows = expressionLibrary.matches(state.query);
     const counts = new Map([["",rows.length]]);
     for (const row of rows) counts.set(row.group,(counts.get(row.group)||0)+1);
     return {expressionKind:counts};
   }
-  if (state.activeGroup==="words-action" && state.facetData) {
+  if (view==="words-action" && state.facetData) {
     return catalogWords.actionCounts(state.facetData,state.query,facetValue("termCategory"));
+  }
+  if (isWordView(view) && state.facetData && !["words-all","words-source"].includes(view)) {
+    return catalogWords.counts(state.facetData,state.query,state.filters);
   }
   return state.sidebarCounts;
 }
 
-// Directories split a long field into short lists, with one shared selection
-// and one "all" button. Unlike independent filters, these lists never stack.
+// Several visual groups may share a single field, e.g. all clothing categories.
 function directoryRows(field) {
-  if (!field.buckets) return [field];
-  const rest = new Map(field.values.map(v=>[v.value,v]));
-  const all = rest.get("") || {value:"",label:"全部",count:field.allCount};
-  rest.delete("");
-  const rows = [{...field,flat:true,values:[all]}];
+  const values = field.values.filter(v=>v.value!=="");
+  if (!field.buckets) return values.length ? [{...field,values}] : [];
+  const rest = new Map(values.map(v=>[v.value,v]));
+  const rows = [];
   for (const [name,keys] of Object.entries(field.buckets)) {
     const values = [];
     for (const key of keys || []) {
@@ -277,17 +327,36 @@ function directoryRows(field) {
   return rows;
 @@ANIMA_BASE 364 367
   els.facetFilters.replaceChildren();
-  const navigation = actionFacets[state.activeGroup];
-  const visible = facets.filter(f => f.total || getFilterSet(f.id).size)
-    .map(f=>state.activeGroup==="action" && f.id==="category" ? poseFacet(f) : f);
-  els.facetSidebar.hidden = !visible.length;
-  els.facetSidebar.querySelector(".filter-head").hidden = visible.length===1 && visible[0].id==="toolsCategory";
-  els.facetSidebar.querySelector(".filter-head strong").textContent = visible[0]?.flat ?
-    (navigation?.[visible[0].id]?.[0] || ({r18:"内容分类","work-styles":"作品类型"})[state.activeGroup] || "分类") : "筛选条件";
+  const visible = facets.filter(f => f.total || facetValue(f.id))
+    .map(f=>catalogView()==="action" && f.id==="category" ? poseFacet(f) : f);
+  els.facetSidebar.hidden = !visible.length && !allBranch();
+  byId("facetLookup").hidden = !visible.length;
+  els.facetFilters.refreshScope = null;
+  if (!visible.length) {
+    if (allBranch()) allMaterials.mount();
+    artistView.updateTools();
+    return;
+  }
   const groups = new Map();
   const fields = [];
   const rows = visible.flatMap(directoryRows);
-  const scope = state.activeGroup==="tools" ? "tools."+toolsLibrary.singleSource() : state.activeGroup;
+  const primary=visible[0], ids=visible.map(field=>field.id);
+  // The scope row is shared by all fields. It never participates in field counts.
+  const allRow=document.createElement("div");
+  allRow.className="facet-scope";
+  renderFacetOptions(primary.id,[{value:"",label:"全部",count:primary.values.find(v=>v.value==="")?.count ?? primary.allCount}],allRow);
+  const all=allRow.firstElementChild;
+  all.classList.add("facet-all");
+  all.title="清空左侧筛选，保留当前搜索和排序";
+  all.setAttribute("aria-label","全部，"+all.title);
+  if (allBranch()) {
+    all.firstElementChild.textContent="清除";
+    all.title="清除当前分类的筛选";
+    all.setAttribute("aria-label",all.title);
+  }
+  els.facetFilters.append(allRow);
+  const scope = ["tools","words-source"].includes(catalogView()) ?
+    catalogView()+"."+toolsLibrary.singleSource() : catalogView();
   let filtering = false;
 
   // A disclosure may contain several independent one-choice rows.
@@ -296,13 +365,17 @@ function directoryRows(field) {
     if (groups.has(name)) return groups.get(name);
     const section = document.createElement("details");
     const key = "anima.catalog.facet.v1."+scope+"."+name;
-    let open = !facet.collapsed || (facet.cluster ?
+    let open = !groups.size || (facet.cluster ?
       facet.values.some(item=>item.value===facetValue(facet.id)) :
       visible.some(f=>(f.section || f.id)===name && facetValue(f.id)));
     try {
       const stored = localStorage.getItem(key);
       if (stored !== null) open = stored === "1";
     } catch {}
+    const inline=allBranch() && facet.id===primary.id && !facet.cluster && !facet.section;
+    if (inline) open=true;
+    if (allBranch() && facet.values.some(item=>item.value===facetValue(facet.id)
+        || item.members?.includes(facetValue(facet.id)))) open=true;
     const body = document.createElement("div");
     const group = {section,body,open};
     groups.set(name,group);
@@ -311,9 +384,11 @@ function directoryRows(field) {
       group.open = section.open;
       try { localStorage.setItem(key,section.open ? "1" : "0"); } catch {}
     });
-@@ANIMA_BASE 373 375
+    section.className = inline ? "facet-section inline-primary" : "facet-section";
+    section.dataset.facet = facet.id;
     if (facet.cluster) section.dataset.directoryGroup = facet.cluster;
     const heading = document.createElement("summary");
+    heading.hidden=!!inline;
     heading.className = "facet-heading";
     heading.innerHTML = '<span>'+escapeHtml(label)+'</span>'+studioIcon("down");
     heading.title = facet.hint || "展开或收起" + label;
@@ -324,22 +399,27 @@ function directoryRows(field) {
   }
 
   for (const facet of rows) {
-    const label = navigation?.[facet.id]?.[0] || {gender:"性别与主体",hair:"发色",eye:"瞳色",series:"所属作品"}[facet.id] || facet.label;
+    const label = facet.cluster || (facet.id==="termLibrary" ? "词条分类" :
+      facetNames[facet.id] || facet.label);
 @@ANIMA_BASE 399 402
     options.setAttribute("role","group");
     options.setAttribute("aria-label",label+"，单选");
-    renderFacetOptions(facet.id, facet.values || [], options, !facet.cluster);
+    renderFacetOptions(facet.id,facet.values,options);
     const buttons = [...options.querySelectorAll("[data-facet-option]")];
+    if (allBranch() && facet.id===primary.id && !facet.cluster) {
+      for (const button of buttons) {
+        const label=button.dataset.label;
+        const caption=allMaterials.shortLabel(label);
+        if (caption!==label && !button._members) {
+          button.firstElementChild.textContent=caption;
+          button.title=label;
+        }
+      }
+    }
     const field = {id:facet.id,options,buttons,label:filterKey(label),section:filterKey(facet.section || "")};
     field.tree=buttons.some(button=>button._members);
     if (field.tree) options.classList.add("facet-tree");
     fields.push(field);
-    if (facet.flat) {
-      options.dataset.facet=facet.id;
-      options.classList.add("catalog-categories");
-      els.facetFilters.append(options);
-      continue;
-    }
     const group = mountGroup(facet,facet.section || label);
     field.group = group;
     if (facet.section) {
@@ -355,15 +435,6 @@ function directoryRows(field) {
   const search = byId("filterSearch");
   search.value = "";
   search.dataset.facetSearch = state.activeGroup;
-  byId("facetLookup").hidden = !visible.some(f=>f.searchable);
-  search.placeholder = ({
-    "words-all":"搜索词条分类（中 / 英）",all:"搜索素材分类（中 / 英）",character:"作品、发色、瞳色…",
-    artist:"风格、媒材、色彩…",clothing:"款式、面料、配饰…",scene:"地点、天气、光线…",
-    "words-artist":"画法、媒材、光效…","words-clothing":"服装、鞋袜、配饰…","words-scene":"背景、视角、构图…",
-    "words-action":"查找动作分类",expression:"查找表情分类（中 / 英）",tools:"搜索词库内的分类",
-    action:"搜索动作分类（中 / 英）",my_tags:"搜索预设分类",r18:"搜索分类或来源（中 / 英）"
-  })[state.activeGroup] || "搜索筛选项（中 / 英）";
-  search.setAttribute("aria-label",search.placeholder);
   const empty = document.createElement("span");
   empty.className = "facet-empty";
   empty.textContent = "没有匹配的选项";
@@ -386,7 +457,7 @@ function directoryRows(field) {
       const {value,parent}=button.dataset;
       const match=query ? hits.has(value) || parents.has(value) || hits.has(parent) :
         !parent || parent===activeParent;
-      button.hidden=!match || !!button._outOfScope;
+      button.hidden=!match;
       if (button._members) {
         button.setAttribute("aria-expanded",String(query ? hits.has(value) || parents.has(value) : value===activeParent));
         button.classList.toggle("in-branch",value===activeParent);
@@ -399,27 +470,27 @@ function directoryRows(field) {
   function showOptions(resetScroll) {
     const query = filterKey(search.value);
     filtering = !!query;
+    all.hidden=filtering;
+    allRow.hidden=filtering || (!!allBranch() && !ids.some(id=>facetValue(id)));
     const exact = query && fields.some(f=>f.buttons.some(b=>b._exactTerms?.includes(query)));
     const shown = new Set();
     let matches = 0;
     for (const {id,group,title,label,section,options,buttons,tree} of fields) {
       let count = 0;
       const selected = facetValue(id);
+      const byGroup = query && (label.includes(query) || section.includes(query));
       if (tree) {
-        count=showTree(buttons,selected,query);
+        count=showTree(buttons,selected,byGroup ? "" : query);
         options.hidden=!count;
         if (count && group) shown.add(group);
         matches+=count;
         continue;
       }
-      const byGroup = query && (label.includes(query) || section.includes(query));
       for (const button of buttons) {
         const value = button.dataset.value;
         const match = !query || (exact ? button._exactTerms?.includes(query) :
           (byGroup && value) || button._searchTerms.includes(query));
-        const hidden = !match || button._outOfScope ||
-          (button._precise && value!==selected && query!==filterKey(value)) ||
-          (!!title && !value && !selected);
+        const hidden = !match || (button._precise && value!==selected && query!==filterKey(value));
         if (button.hidden !== !!hidden) button.hidden = !!hidden;
         if (!hidden) count++;
       }
@@ -437,49 +508,61 @@ function directoryRows(field) {
     empty.hidden = matches > 0;
     if (resetScroll) els.facetFilters.scrollTop = 0;
   }
-  search.oninput = () => showOptions(true);
-  els.facetFilters.refreshScope = null;
-  if (navigation || indexedSidebars.has(state.activeGroup) || fields.some(f=>f.tree)) {
-    els.facetFilters.refreshScope = () => {
-      const counts = sidebarCounts();
-      for (const {id,buttons} of fields) {
-        const selected = facetValue(id), row = counts?.[id];
-        for (const button of buttons) {
-          const value = button.dataset.value;
-          const count = !row ? undefined : button._members && !row.has(value) ?
-            button._members.reduce((n,v)=>n+(row.get(v)||0),0) : row.get(value)||0;
-          const empty = count===0 && value && value!==selected && !button._members?.includes(selected);
-          button._outOfScope = !!(navigation && empty);
-          button.disabled = !navigation && !!empty;
-          if (count!==undefined) {
-            const label = count.toLocaleString();
-            if (button.lastElementChild.textContent!==label) button.lastElementChild.textContent=label;
-          }
-        }
+  search.oninput=()=>showOptions(true);
+  function mark(button,active) {
+    if (button.classList.contains("selected")===active) return;
+    button.classList.toggle("selected",active);
+    button.setAttribute("aria-pressed",String(active));
+  }
+  let countKey;
+  els.facetFilters.refreshScope = (refreshCounts=true) => {
+    const chosen=ids.filter(id=>facetValue(id));
+    mark(all,!chosen.length);
+    const counts=refreshCounts ? sidebarCounts() : null;
+    if (counts) {
+      // The empty key excludes only *its own* selection. Never report a filtered
+      // subtotal as the size of the whole tab when multiple fields are active.
+      const key=JSON.stringify([state.query,facetValue("favorite"),facetValue("stars"),facetValue("collection")]);
+      const total=chosen.length<=1 ? counts[chosen[0] || primary.id]?.get("") : undefined;
+      if (total!=null) all.lastElementChild.textContent=total.toLocaleString();
+      else if (key!==countKey) all.lastElementChild.textContent="";
+      countKey=key;
+    }
+    for (const {id,buttons} of fields) {
+      const selected=facetValue(id), row=counts?.[id];
+      for (const button of buttons) {
+        const value=button.dataset.value;
+        mark(button,selected===value);
+        if (!row) continue;
+        const count=button._members && !row.has(value) ?
+          button._members.reduce((n,v)=>n+(row.get(v)||0),0) : row.get(value)||0;
+        const disabled=!count && value!==selected && !button._members?.includes(selected);
+        if (button.disabled!==disabled) button.disabled=disabled;
+        const label=count.toLocaleString();
+        if (button.lastElementChild.textContent!==label) button.lastElementChild.textContent=label;
       }
-      showOptions(false);
-    };
-    els.facetFilters.refreshScope();
-  } else showOptions(false);
+    }
+    showOptions(false);
+  };
+  all.onclick=event=>{
+    event.stopPropagation();
+    if (!ids.some(id=>facetValue(id))) return;
+    for (const id of ids) state.filters[id]?.clear();
+    updateFacetSelection(primary.id,"",true);
+  };
+  els.facetFilters.refreshScope();
+  if (allBranch()) allMaterials.mount();
   els.facetFilters.scrollTop = 0;
   artistView.updateTools();
 }
 
 function facetValue(facet) {
-  if (facet==="toolsCategory") return toolsLibrary.category;
   return state.filters[facet]?.values().next().value || "";
-}
-
-function renderFacetOptions(facet, values, container, includeAll = true) {
-@@ANIMA_BASE 425 427
+@@ANIMA_BASE 422 427
     container.innerHTML = '<span class="facet-empty">没有匹配的选项</span>';
     return;
   }
   const selected = facetValue(facet);
-  if (includeAll && !values.some(item=>item.value==="")) {
-    const all = actionFacets[state.activeGroup]?.[facet]?.[1] || (facet==="series" ? "全部作品" : "全部");
-    values=[{value:"",label:all},...values];
-  }
 @@ANIMA_BASE 431 434
     button.className = `facet-option ${selected===item.value ? "selected" : ""}`;
     button.setAttribute("aria-pressed", String(selected===item.value));
@@ -493,12 +576,12 @@ function renderFacetOptions(facet, values, container, includeAll = true) {
     button._precise = item.precise;
     button._searchTerms = [item.label, item.value, ...(item.aliases || []), ...(item.search || [])]
       .map(filterKey).join("\n");
-    if (facet==="gender" || (state.activeGroup==="clothing" && facet.startsWith("trait"))) {
+    if (facet==="gender" || (catalogView()==="clothing" && facet.startsWith("trait"))) {
       button._exactTerms = [item.value, ...item.label.split(" · "), ...(item.search || [])].map(filterKey);
     }
     const caption = document.createElement("span");
     caption.textContent = item.label;
-    const bilingual = facet==="category" || (actionFacets[state.activeGroup] && ["termCategory","expressionKind"].includes(facet));
+    const bilingual = facet==="category" || facet==="expressionKind" || (facet==="termCategory" && catalogView()==="words-action");
     if (bilingual && item.value) {
       const name = facet==="category" ? item.label.match(/^(.+?)\s*\(([^()]+)\)$/) : item.label.match(/^(.+?) · (.+)$/);
       if (name) {
@@ -520,18 +603,18 @@ function renderFacetOptions(facet, values, container, includeAll = true) {
     }
     button.append(caption,count);
 @@ANIMA_BASE 442 446
-function selectFacetValue(facet, value) {
-  if (facet==="toolsCategory") return toolsLibrary.selectCategory(value);
-  const flatTerms = ["words-all","words-action"].includes(state.activeGroup);
-  const child = flatTerms ? null : facet==="termCategory" ? "termTopic" : facet==="termTopic" ? "termBranch" : null;
-  const changed = setFacetChoice(facet,value);
-  if (!changed && (value || !child || !facetValue(child))) return;
-  if (child) {
-    setFacetChoice(child,"");
-    if (child==="termTopic") state.filters.termBranch?.clear();
-    if (state.activeGroup!=="words-character") byId("filterSearch").value = "";
-  }
-  if (!flatTerms && state.facetData && ["termCategory","termTopic","termBranch"].includes(facet)) {
+function selectFacetValue(facet,value) {
+  if (value && (facet==="browseTopic" || facet==="termLibrary")) return allMaterials.enter(value);
+  if (facetValue(facet)===value) value="";
+  if (!setFacetChoice(facet,value)) return;
+  if (facet==="termCategory") state.filters.termTopic?.clear();
+  if (facet==="termCategory" || facet==="termTopic") state.filters.termBranch?.clear();
+  updateFacetSelection(facet,value,false);
+}
+
+function updateFacetSelection(facet,value,clearAll) {
+  const hierarchical=isWordView(catalogView()) && !["words-all","words-action","words-source"].includes(catalogView());
+  if (hierarchical && state.facetData && (clearAll || ["termCategory","termTopic","termBranch"].includes(facet))) {
     const sidebar = els.facetFilters, top = sidebar.scrollTop;
     const search = byId("filterSearch"), text = search.value;
     const restoreFocus = sidebar.contains(document.activeElement);
@@ -539,24 +622,19 @@ function selectFacetValue(facet, value) {
     if (text) { search.value=text; search.oninput(); }
     if (restoreFocus) {
       const button = [...sidebar.querySelectorAll("[data-facet-option]")].find(b=>
-        b.dataset.facetOption===facet && b.dataset.value===value);
+        b.dataset.facetOption===facet && b.dataset.value===(value || "") && !b.hidden);
       button?.focus({preventScroll:true});
     }
     sidebar.scrollTop = top;
   } else {
-    syncFacetButtons(facet);
-    els.facetFilters.refreshScope?.();
+    els.facetFilters.refreshScope?.(false);
   }
   artistView.syncFilters();
   updateRandomFilterHint();
-@@ANIMA_BASE 454 458
-  const selected = facetValue(facet);
-@@ANIMA_BASE 459 460
-    button.classList.toggle("selected", selected===button.dataset.value);
-    button.setAttribute("aria-pressed", String(selected===button.dataset.value));
-@@ANIMA_BASE 461 464
+@@ANIMA_BASE 454 457
+
 // Browse and random selection share exactly the original API vocabulary.
-function catalogFilters(filters,group=state.activeGroup) {
+function catalogFilters(filters,group=catalogView()) {
   const entries = [];
   for (const [field, choices] of Object.entries(filters || {})) {
     const id = field.startsWith("trait.") ? "trait" : field;
@@ -568,21 +646,44 @@ function catalogFilters(filters,group=state.activeGroup) {
   return entries;
 }
 
-function renderTags(items,total=items.length,read=null,start=0) {
+// Only continuous groups can be used as headings. Preserve explicit sorts
+// that interleave categories, showing their current scope instead.
+function catalogMarkers(items,key) {
+  const seen=new Set(),markers=[];
+  for (const [start,item] of items.entries()) {
+    const title=key(item);
+    if (!title) return [];
+    if (title===markers.at(-1)?.title) continue;
+    if (seen.has(title)) return [];
+    seen.add(title);
+    markers.push({title,start});
+  }
+  return markers;
+}
+function cardSectionTitle(view) {
+  if (view==="artist") return "";
+  const field=facetValue("category") ? "category" : "series";
+  const value=facetValue(field);
+  if (!value) return groupNames[view] || "素材卡";
+  const selected=els.facetFilters.querySelector('[data-facet-option="'+field+'"][aria-pressed="true"]');
+  const label=selected?.dataset.value===value ? selected.dataset.label : value;
+  return (field==="series" ? label.split(" · ").at(-1) : label.split(" (")[0]) || groupNames[view];
+}
+function renderTags(items,total=items.length,read=null,start=0,markers) {
   catalogFlow.clear();
   artistView.setItems(items);
   for (const item of items) rememberLabels(item.tooltip_zh);
   if (!items.length) {
     const hint = document.createElement("div");
     hint.className="grid-loading empty-catalog";
-    const scope=state.activeGroup==="action" ? "动作姿势" : groupNames[state.activeGroup];
+    const scope=catalogView()==="action" ? "动作姿势" : groupNames[catalogView()];
     hint.textContent=state.query ? "在"+scope+"中没有匹配的素材" : "没有符合条件的标签";
     const option=(label,run)=>{
       const btn=document.createElement("button");
       btn.type="button"; btn.textContent=label; btn.onclick=run;
       hint.append(btn);
     };
-    if (state.activeGroup==="action" && state.matches?.expression)
+    if (catalogView()==="action" && state.matches?.expression)
       option("查看动作中的 "+state.matches.expression+" 个表情",()=>switchCatalogGroup("expression",state.query));
     if (state.query) option("在全局搜索",()=>studioSearch.find(state.query));
     if (state.query) option("清空搜索",()=>applySearch("",true));
@@ -591,15 +692,15 @@ function renderTags(items,total=items.length,read=null,start=0) {
     return;
   }
   catalogFlow.show({
-    total, start, read, items:read ? null : items,
+    total, start, read, markers, sectionTitle:cardSectionTitle(catalogView()), items:read ? null : items,
     warm:read && ((a,b)=>{ Promise.resolve(read(a,b)).catch(()=>{}); }),
-    estimate:(_,width,pair)=>cardHeight(state.activeGroup,width,pair),
+    estimate:(_,width,pair)=>cardHeight(catalogView(),width,pair),
     card(tag) {
       rememberLabels(tag.tooltip_zh);
       return tag.type==="artist" ? artistView.card(tag) : createTagCard(tag);
     },
     sync:syncTooltipWords, drop:artistView.drop
-@@ANIMA_BASE 468 471
+@@ANIMA_BASE 461 464
 function cardHeight(group,width,pair) {
   if (group==="artist") return width*412/(pair ? 640 : 320)+54;
   if (group==="scene" || group==="action") return width*438/300+52.5;
@@ -607,7 +708,7 @@ function cardHeight(group,width,pair) {
 }
 
 // Every image library uses the same selection, hover, keyboard and favorite controls.
-function createTagCard(tag, pick = () => toggleTag(tag), fallback = tag.type) {
+function createTagCard(tag, pick = () => toggleTag(tag), fallback = tag.type, pickWord) {
   const card = document.createElement("article");
   card.className = `tag-card ${state.selected.has(tag.id) ? "selected" : ""}`;
   card.setAttribute("aria-label", displayName(tag));
@@ -666,14 +767,14 @@ function createTagCard(tag, pick = () => toggleTag(tag), fallback = tag.type) {
   const origin = tag.source_group || tag.source || "";
   const source = origin === tag.type ? "" : origin;
   const stat = tag.post_count ? `${Number(tag.post_count).toLocaleString()} 件作品` : "";
-  const subtitle = tag.name_zh || (groupNames[tag.type] || tag.type) + (source ? " · "+source : "");
+  const subtitle = tagZh(tag) || (groupNames[tag.type] || tag.type) + (source ? " · "+source : "");
   body.title = displayName(tag);
   body.innerHTML = `
     <p class="tag-name">${escapeHtml(tag.name)}</p>
     <div class="tag-meta" lang="zh-CN">${escapeHtml(subtitle)}</div>
     <span class="tag-stat">${escapeHtml(stat)}</span>
   `;
-  const tooltip = renderTagTooltip(tag);
+  const tooltip = renderTagTooltip(tag,pickWord);
   const likeButton = document.createElement("button");
   likeButton.type = "button";
   likeButton.className = `tag-like ${state.liked.has(tag.id) ? "liked" : ""}`;
@@ -820,23 +921,26 @@ function bindTagTooltip(card, overlay, button) {
       if (now-edgeSince < tagEdgeDelay && beyond < 180) return;
     }
     markGridWheel(event);
-    (card.closest("#globalGrid") || els.tagGrid).scrollTop+=delta;
+    (card.closest("#globalGrid, #outfitResults") || els.tagGrid).scrollTop+=delta;
   },{passive:false});
-@@ANIMA_BASE 586 590
+}
+
+function renderTagTooltip(tag,pickWord=togglePromptWord) {
+  const tags = tooltipTagsFor(tag);
   const outfits = tag.outfits || [];
 @@ANIMA_BASE 590 592
   if (!tags.length && !outfits.length) {
     overlay.innerHTML = '<span class="tag-tooltip-empty">没有关联提示词</span>';
-@@ANIMA_BASE 594 598
+@@ANIMA_BASE 594 597
+    <div class="tag-tooltip-title" title="点素材卡加入整组，点单个词条只添加该词">
       <span>关联提示词</span>
-      <span>${tags.length + outfits.length}</span>
-@@ANIMA_BASE 600 604
+@@ANIMA_BASE 599 604
   for (const outfit of outfits) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "tag-tooltip-pill outfit-pick";
     button.dataset.outfit = outfit.id;
-    const parts = outfit.raw.split(",").map(s => s.trim());
+    const parts = promptParts(outfit.raw).map(s => s.trim());
     button.dataset.label = outfit.name + " · " + parts.map(s => wordZh(s,tag.tooltip_zh) || s).join("、");
     button.innerHTML = studioIcon("layers");
     button.append(outfit.name);
@@ -857,10 +961,16 @@ function bindTagTooltip(card, overlay, button) {
     }
     button.dataset.word = promptWordKey(value);
     button.dataset.label = value+(zh ? " · "+zh : "");
-    button.addEventListener("click", event => togglePromptWord(value,zh,tag.source_group || tag.type,event));
-@@ANIMA_BASE 620 635
+    button.addEventListener("click", event => pickWord(value,zh,tag.source_group || tag.type,event));
+@@ANIMA_BASE 620 626
+  // Older catalogs split commas inside weighted phrases. Use the same
+  // boundaries as the editor so a click cannot add half a weight group.
+  const text = tag.tooltip_tags?.length ? tag.tooltip_tags.join(", ") : tag.raw || tag.name;
+  return promptParts(text).map(value=>value.trim()).filter(Boolean);
+}
+
 function paintPromptWord(button, active) {
-  const preset = button.dataset.outfit || button.dataset.preset;
+  const preset = button.dataset.outfit;
   const on=preset ? state.selected.has(preset) : active.has(button.dataset.word);
   if (button.getAttribute("aria-pressed")===String(on)) return;
   button.setAttribute("aria-pressed",String(on));
@@ -885,17 +995,32 @@ function syncTooltipWords(root=document) {
   if (state.sort.startsWith("favorite-")) loadTags(catalogFlow.index()).catch(error=>announce(error.message));
 }
 
+async function loadPromptLabels() {
+  const labels=await api("/api/prompt-labels").catch(()=>null);
+  // A running Studio can serve new static assets before its next restart.
+  const phrases=labels?.includes_phrases ? null : await api("/static/prompt-zh.json?v=1").catch(()=>null);
+  return {terms:labels?.terms,phrases};
+}
+
 async function loadCatalog(reloaded=null) {
-  const [data,labels,clothing] = await Promise.all([reloaded || api("/api/catalog"),api("/api/prompt-labels").catch(()=>null),
-    typeof catalogWords!=="undefined" ? catalogWords.wardrobe().catch(()=>[]) : []]);
+  const [data,labels,clothing,tools] = await Promise.all([reloaded || api("/api/catalog"),loadPromptLabels(),
+    typeof catalogWords!=="undefined" ? catalogWords.wardrobe().catch(()=>[]) : [],
+    typeof toolsLibrary!=="undefined" ? toolsLibrary.load().catch(()=>null) : null]);
+  workFavorites.connect(data.gallery_favorites);
   wordLabels.clear();
-  rememberLabels(labels?.terms);
+  rememberLabels(labels.terms);
+  rememberLabels(labels.phrases);
   rememberLabels(workStyleLabels);
   for (const {row} of clothing) rememberLabels(row.tooltip_zh);
   rememberLabels({"collar":"颈圈","shirt collar":"衬衫领","warm muted colors":"暖和低饱和色调"});
   for (const row of expressionLibrary.load().items) rememberLabels({[row.en]:row.zh});
+  // Make public associations available before the first draft/queue render.
+  // Personal tag titles and the private sheet stay scoped to their own data.
+  for (const row of tools?.items || []) rememberLabels(row.tooltip_zh);
   randomMixer.clear();
   await artistView.loadLibrary(data.library);
+  poseDirectory=(data.pose_directory || []).map(([label,en,keys])=>
+    [label,en,keys.map(key=>key.split(" (")[0])]);
   state.groups = data.groups;
   document.querySelectorAll("[data-mix-enabled]").forEach(input => {
     input.hidden = !state.groups.some(group => group.id === input.dataset.mixEnabled && group.count);
@@ -926,7 +1051,7 @@ function pageCapacity(grid=els.tagGrid) {
 // Keep ordinary card searches fast. Load the local text index only for a
 // deliberate search or a visit to Words, and ignore late answers after switching.
 async function showWordMatches(seq) {
-  const group = state.activeGroup, query = state.query;
+  const group = catalogView(), query = state.query;
   const tab = byId("actionModes").querySelector('[data-catalog-view="words"]');
   delete tab.dataset.matchQuery;
   tab.textContent = "词条";
@@ -956,7 +1081,7 @@ async function loadTags(start = 0) {
   catalogFlow.clear();
   clearTimeout(els.searchInput._timer);
   byId("clearQuery").hidden=!els.searchInput.value;
-  const loadSeq = ++state.loadSeq;
+  const loadSeq = ++state.loadSeq, view=catalogView();
   artistView.updateTools();
   const library = textLibrary();
   if (library) {
@@ -965,12 +1090,14 @@ async function loadTags(start = 0) {
     els.tagGrid.classList.remove("loading-grid");
     try {
       const data = await (library.loadView?.() ?? library.load());
-      if (loadSeq===state.loadSeq && state.activeGroup==="words-action" && state.query) {
+      if (loadSeq===state.loadSeq && view==="words-action" && state.query) {
         await expressionLibrary.loadView();
       }
       if (loadSeq === state.loadSeq) {
-        library.render(data);
+        if (view==="words-all") library.render(data,undefined,start);
+        else library.render(data);
         catalogFlow.observeExamples();
+        catalogFlow.observeSections();
         els.facetFilters.refreshScope?.();
       }
     } catch (error) {
@@ -984,34 +1111,45 @@ async function loadTags(start = 0) {
   const size=Math.max(72,pageCapacity());
   els.tagGrid.classList.add("loading-grid");
   if (!els.tagGrid.childElementCount) els.tagGrid.innerHTML = '<div class="grid-loading">正在读取预览…</div>';
-@@ANIMA_BASE 700 703
+  const params = new URLSearchParams({
+    group: view,
+    q: state.query,
     page_size: size,
 @@ANIMA_BASE 705 712
-    if (state.activeGroup !== "artist" && state.sort.startsWith("favorite-")) {
+    if (view !== "artist" && state.sort.startsWith("favorite-")) {
       for (const id of state.liked) {
         if (!/^(tools-|work-style-)/.test(String(id))) params.append("liked", id);
 @@ANIMA_BASE 715 718
-  for (const filter of catalogFilters(state.filters)) params.append("filter",filter);
-  if (indexedSidebars.has(state.activeGroup)) params.set("sidebar","1");
+  const mixed=allBranch() && allMaterials.combinedGroup(view);
+  const bySeries=view==="character" && typeof allMaterials!=="undefined" &&
+    params.get("sort")==="catalog" && !facetValue("series");
+  if (mixed || bySeries) params.set("card_order","1");
+  for (const filter of catalogFilters(state.filters)) {
+    if (mixed && filter.startsWith("category:") && !mixed.native.has(filter.slice(9))) continue;
+    params.append("filter",filter);
+  }
+  if (indexedSidebars.has(view)) params.set("sidebar","1");
   const query="/api/tags?"+params.toString()+"&page=";
   const request=(page,signal)=>api(query+page+(page===1 ? "&rail=1" : ""),{signal});
   catalogRequest=typeof AbortController==="function" ? new AbortController() : null;
   try {
-    if (state.activeGroup==="all" && typeof allMaterials!=="undefined")
+    if (view==="all" && typeof allMaterials!=="undefined")
       return await allMaterials.load(loadSeq,start,catalogRequest?.signal);
     const firstPage = request(1,catalogRequest?.signal);
-    const data = state.activeGroup==="action" && state.query
+    const data = view==="action" && state.query
       ? (await Promise.all([firstPage,expressionLibrary.loadView()]))[0] : await firstPage;
     if (loadSeq!==state.loadSeq) return;
-    if (indexedSidebars.has(state.activeGroup)) {
+    if (indexedSidebars.has(view)) {
       state.sidebarCounts = Object.fromEntries(Object.entries(data.sidebar_counts || {})
         .map(([id,row])=>[id,new Map(Object.entries(row))]));
-      els.facetFilters.refreshScope?.();
+      if (!mixed) els.facetFilters.refreshScope?.();
     }
     state.matches={...data.matches,expression:expressionLibrary.count(state.query)};
+    if (mixed) return allMaterials.renderMixed(mixed,data,start);
+    if (bySeries && data.card_order) return await allMaterials.renderCharacters(data,start,loadSeq);
     if (searching && !composing && state.query && state.query===els.searchInput.value) renderChoices(data);
     catalogCount(data.total);
-    renderTags(data.items,data.total,browsePages(size,data,request),start);
+    renderTags(data.items,data.total,browsePages(size,data,request),start,data.markers);
     showWordMatches(loadSeq);
   } catch (err) {
     if (loadSeq!==state.loadSeq || err.name==="AbortError") return;
@@ -1031,7 +1169,7 @@ async function loadTags(start = 0) {
 function catalogCount(total) {
   state.total=total;
   byId("totalItems").textContent="共 "+total.toLocaleString()+" 项";
-  els.pageInfo.textContent=groupNames[catalogParent()]+" · "+total.toLocaleString()+" 项";
+  els.pageInfo.textContent=(allBranch()?.title || groupNames[catalogParent()])+" · "+total.toLocaleString()+" 项";
 }
 
 function syncSelectedCards() {
@@ -1080,7 +1218,7 @@ function renderChoices(data) {
       applySearch(text,true);
     });
   }
-  if (state.activeGroup==="action" && state.matches.expression) {
+  if (catalogView()==="action" && state.matches.expression) {
     option("在动作 · 表情中搜索「"+query.trim()+"」",state.matches.expression.toLocaleString()+" 项",
       ()=>switchCatalogGroup("expression",query));
   }
@@ -1149,9 +1287,7 @@ catalogSort.init();
 @@ANIMA_BASE 1167 1169
   if (!option || option.disabled) return;
   const {facetOption,value}=option.dataset;
-  // Repeating the open parent returns to the full list, leaving other fields alone.
-  const close=option._members && value===facetValue(facetOption) && !byId("filterSearch").value;
-  selectFacetValue(facetOption,close ? "" : value);
+  selectFacetValue(facetOption,value);
 });
 function clearCatalogFilters() {
   dismissChoices();
@@ -1160,12 +1296,10 @@ function clearCatalogFilters() {
 }
 
 function resetCatalogView() {
-  if (state.activeGroup!=="tools") {
-    state.query = "";
-    state.queriesByGroup[state.activeGroup] = "";
-    els.searchInput.value = "";
-    catalogSort.reset();
-  }
+  state.query = "";
+  state.queriesByGroup[state.activeGroup] = "";
+  els.searchInput.value = "";
+  catalogSort.reset();
   clearCatalogFilters();
 }
 els.clearFiltersBtn.addEventListener("click",resetCatalogView);
@@ -1179,8 +1313,16 @@ async function reloadCatalog() {
   }
   materialIndex.reset();
   if (typeof catalogWords!=="undefined") catalogWords.reset();
-  if (typeof allMaterials!=="undefined") allMaterials.reset();
+  if (typeof allMaterials!=="undefined") {
+    for (const group of allBranches.keys()) {
+      state.filtersByGroup[group]={};
+      if (group===state.activeGroup) state.filters={};
+    }
+    allBranches.clear();
+    allMaterials.reset();
+  }
   expressionLibrary.reset();
+  outfitPicker.reset();
   await loadCatalog(data);
   renderSelected();
   await loadFacets();

@@ -3,63 +3,248 @@
 // feeds the random pool. Split on prompt fields, never on preview/hover tags.
 const allMaterials = (() => {
   const {searchKey}=toolsLibrary;
-  const nativeTypes={character:"角色图鉴",clothing:"其他穿搭",scene:"其他场景",action:"其他动作"};
-  const primaryNames={"日常与休闲":"日常休闲","手势与指向":"手势","手臂与手位":"手臂姿势",
-    "持物与道具":"物体互动","招牌姿势":"招牌动作"};
-  function nativeTopic(type,parts) {
-    if (type==="character" || !parts[0]) return nativeTypes[type];
-    const label=parts[0].split(" · ").at(-1).split(" (")[0];
-    return primaryNames[label] || label;
+  const nativeTypes=["character","clothing","scene","action"];
+  let pending,cardCache,termCache,nativeFields;
+  const menus=new Map();
+  // "All" groups by subject. Source names are searchable metadata only.
+  const wordTopic=owner=>owner==="character" ? "角色与外观" : owner==="expression" ? "表情" : groupNames[owner];
+  function directories(words=false) {
+    const groups=words ? ["artist",...nativeTypes] : nativeTypes;
+    const defs=groups.map(id=>({title:words ? wordTopic(id) : groupNames[id],group:words ? "words-"+id : id}));
+    if (words) defs.push({title:"表情",group:"expression"});
+    else defs.unshift({title:"作品画风",group:"work-styles"});
+    defs.push({title:groupNames.my_tags,group:words ? "words-source" : "my_tags",source:"my_tags"});
+    if (words) defs.push({title:"R18",group:"r18"});
+    return defs;
   }
-  function categoriesFor(categories,order,aliases=new Map()) {
-    const last=["我的 Tag","R18"];
-    const keys=new Set([...order,...[...categories].filter(key=>!last.includes(key)),...last]);
-    return [...keys].filter(key=>categories.has(key)).map(key=>[key,key,aliases.get(key)]);
+
+  function subject(row,data) {
+    if (row.source==="qianteng") return "clothing";
+    if (row.source==="composition_style") return "scene";
+    if (row.source==="raven") return data?.subjects.get(row.category) ||
+      ({"秋季穿搭":"clothing","招牌梗":"action","身份设定":"character","二次元属性":"character","画风":"artist"})[row.category] || "character";
+    return row.source;
   }
-  // Use the same primary themes and aliases as the dedicated collections.
-  // Secondary matches stay searchable but must never duplicate a card.
-  function cardSections(items,tools) {
-    const aliases=new Map();
-    function themes(source) {
-      const field=tools.localFacets?.get(source)?.find(f=>f.id==="toolsCategory");
-      return (field?.values || []).map(v=>{
-        aliases.set(v.value,v.aliases?.join(" "));
-        return v.value;
-      });
+
+  function cardFields() {
+    if (!nativeFields) nativeFields=Promise.all(nativeTypes.map(async id=>{
+      const data=await api("/api/facets?group="+id+"&sidebar=1");
+      return [id,data.facets || []];
+    })).then(pairs=>new Map(pairs)).catch(e=>{nativeFields=null;throw e;});
+    return nativeFields;
+  }
+
+  // The same category keys drive menu counts, the filtered grid and its rail.
+  function prepareContent(group,fields,extras,data) {
+    const base=fields.find(f=>f.id==="category");
+    const values=(base?.values || []).map(v=>({...v}));
+    const native=new Set(values.map(v=>v.value));
+    const byName=new Map(values.map(v=>[shortLabel(v.label).split(' (')[0],v]));
+    if (group==="action") {
+      const poses=poseFacet({values},false);
+      for (const p of poses.values) {
+        if (!p.parent && !p.members) byName.set(p.label,values.find(v=>v.value===p.value));
+      }
     }
-    aliases.set("角色图鉴","人物 character series");
-    aliases.set("作品画风","画风 style game anime 游戏 动漫");
-    return categoriesFor(new Set(items.map(item=>item.topic)),[
-      "作品画风","角色图鉴","身份设定","二次元属性","日常休闲","礼服与裙装","制服与西装","泳装与内衣",
-      "性感与露肤","奇幻与角色扮演","秋季穿搭",...themes("qianteng"),"其他穿搭",
-      "都市与日常","自然与户外","幻想与科幻","极简与抽象",...themes("composition_style"),"其他场景",
-      "站立与移动","坐姿与跪蹲","卧姿与趴姿","头部与躯干","手臂姿势","手势","腿部与伸展",
-      "日常行为","服饰与发型","物体互动","多人互动","招牌动作","亲密动作","其他动作"
-    ],aliases);
+    const tools=data.tools.localFacets;
+    const choices=new Map();
+    for (const collection of tools?.values() || []) {
+      for (const v of collection.find(f=>f.id==="toolsCategory")?.values || []) choices.set(v.value,v);
+    }
+    const traits=fields.filter(f=>f.id.startsWith("trait.") || f.id==="gender");
+    for (const item of extras) {
+      const key=toolsLibrary.sectionName(item.row);
+      const name=key==="日常休闲" ? "日常与休闲" : key;
+      let option=byName.get(name);
+      if (!option) {
+        option={value:name,label:name,count:0,aliases:choices.get(key)?.aliases || []};
+        values.push(option);
+        byName.set(name,option);
+      }
+      option.count++;
+      item.category=option.value;
+      item.section=name;
+      item.search+="\n"+searchKey(name);
+      item.fields=new Map([["category",new Set([option.value])]]);
+      const parts=new Set(item.row.parts.map(promptWordKey));
+      for (const field of traits) {
+        const matches=field.values.filter(v=>[v.value,...(v.aliases || [])].some(s=>parts.has(promptWordKey(s))));
+        if (matches.length) item.fields.set(field.id,new Set(matches.map(v=>v.value)));
+      }
+    }
+    const category={...base,id:"category",label:base?.label || "角色设定",values,total:values.length,searchable:true};
+    const facets=fields.filter(f=>f.id!=="category" && f.total);
+    facets.splice(group==="character" && facets[0]?.id==="gender" ? 1 : 0,0,category);
+    return {facets,extras,native,category};
   }
-  const wordOrder=[
-    "画风","色彩光影","角色图鉴","身份设定","发型","眼睛","身体部位","二次元属性","二创属性",
-    "套装","制服","上衣","衬衫","外套","裙子","裤子","连体服","礼服","传统服饰","泳装","护甲",
-    "秋季穿搭","穿搭细节","袜子","鞋子","头饰","发饰","耳饰","面部配饰","颈部配饰","身体配饰",
-    "手部配饰","包袋","武器","纹样与材质","衣领与袖口","服装细节",
-    "背景","视角构图","构图描述","基础姿势","面部表情","手势","手臂姿势","腿部姿势与移动",
-    "日常行为","物体互动","多人互动","招牌动作"
-  ];
-  const rename={"姿势-基础姿势":"基础姿势","招牌梗":"招牌动作"};
-  let pending, cardCache, termCache;
+
+  function entries(field,counts) {
+    if (!field) return [];
+    return directoryRows(field).flatMap(f=>f.values).filter(v=>v.value && !v.parent)
+      .map(v=>({...v,field:field.id,count:counts?.get(v.value) ?? v.count}));
+  }
+
+  function cardMenu(data) {
+    return directories().map(d=>{
+      const group=cardCache.content.get(d.group);
+      if (group) {
+        const primary=d.group==="action" ? poseFacet(group.category,false) : group.category;
+        const gender=group.facets.find(f=>f.id==="gender");
+        const choices=[...entries(gender),...entries(primary)];
+        return {...d,choices,total:data.base.groups.get(d.group).length+group.extras.length};
+      }
+      if (d.group==="work-styles")
+        return {...d,total:workStyles.items.length,choices:entries(workStyles.facets()[0])};
+      return {...d,total:data.personal.items.length,choices:entries(toolsLibrary.personal.facets(data.personal,{})[0])};
+    });
+  }
+
+  function termMenu(sources,faces,adult) {
+    return directories(true).map(d=>{
+      if (d.source) {
+        const parents=sources.get(d.source) || new Map();
+        const [primary]=toolsLibrary.personal.facets({items:[...parents.keys()]},{});
+        if (!primary) return {...d,total:new Set([...parents.values()].flat().map(r=>r.key)).size,choices:[]};
+        const {counts}=communityFilters.filter([...parents.keys()],[primary],{},p=>parents.get(p).map(r=>r.key));
+        const row=counts[primary.id];
+        return {...d,total:row.get(""),choices:entries(primary,row).filter(v=>v.count)};
+      }
+      if (d.group==="expression" || d.group==="r18") {
+        const part=d.group==="expression" ? faces : adult;
+        return {...d,total:part.items.length,choices:entries(part.facets?.[0])};
+      }
+      const part=catalogWords.primaryDirectory(d.group);
+      return {...d,total:part.total,choices:entries(part.field)};
+    });
+  }
+
+  function enter(title,option) {
+    const group=state.activeGroup;
+    const entry=menus.get(group)?.values.find(v=>v.title===title);
+    if (!entry) return;
+    const active=allBranch();
+    const back=active?.title===title && !option;
+    const target=back ? null : {title,group:entry.group,source:entry.source};
+    if (option?.members && target.group==="action") poseMembers.set(option.value,option.members);
+    switchCatalogGroup(group,state.query,target,option);
+  }
+
+  function shortLabel(label) {
+    const zh=label.split(" · ").at(-1);
+    return /[\u4e00-\u9fff]/.test(zh) ? zh : label;
+  }
+
+  function rowButton(label,count) {
+    const button=document.createElement("button");
+    button.type="button";
+    button.className="facet-option";
+    button.dataset.label=label;
+    const name=document.createElement("span"), amount=document.createElement("span");
+    name.textContent=shortLabel(label);
+    amount.textContent=count?.toLocaleString() ?? "";
+    button.title=label;
+    button.append(name,amount);
+    return button;
+  }
+
+  // The current section owns the same detail controls as its dedicated tab.
+  // Other sections remain accessible without a back button or page change.
+  function mount() {
+    const menu=menus.get(state.activeGroup);
+    if (!menu) return;
+    const sidebar=els.facetFilters, active=allBranch();
+    const controls=active ? [...sidebar.children] : [];
+    const search=byId("filterSearch"), original=active && search.oninput;
+    const top=sidebar.scrollTop, previous=search.value;
+    const root=rowButton("全部",menu.total);
+    root.dataset.allOverview="";
+    root.setAttribute("aria-pressed",String(!active));
+    if (!active) {
+      root.classList.add("facet-all","selected");
+      root.dataset.facetOption=menu.field;
+      root.dataset.value="";
+    } else root.onclick=()=>switchCatalogGroup(state.activeGroup,state.query,null);
+    const list=document.createElement("div");
+    list.className="all-sections";
+    list.append(root);
+    const sections=[];
+    for (const entry of menu.values) {
+      const selected=entry.title===active?.title;
+      const box=document.createElement("section");
+      box.dataset.allSection=entry.title;
+      if (selected) box.classList.add("is-current");
+      const title=rowButton(entry.title,entry.total);
+      title.classList.add("all-title");
+      title.dataset.facetOption=menu.field;
+      title.dataset.value=entry.title;
+      title.dataset.overviewCount=String(entry.placed);
+      title.setAttribute("aria-pressed",String(selected));
+      title.disabled=!selected && !entry.total;
+      box.append(title);
+      const options=[];
+      if (selected) {
+        box.append(...controls);
+      } else if (!menu.query || entry.total) {
+        for (const choice of entry.choices) {
+          const button=rowButton(choice.label,choice.count);
+          button.dataset.overviewChoice=choice.field;
+          button.dataset.value=choice.value;
+          button.onclick=()=>enter(entry.title,choice);
+          button._terms=[choice.label,choice.value,...(choice.aliases || []),...(choice.search || [])]
+            .map(filterKey).join("\n");
+          box.append(button);
+          options.push(button);
+        }
+      }
+      sections.push({box,entry,options,selected});
+      list.append(box);
+    }
+    const empty=document.createElement("span");
+    empty.className="facet-empty";
+    empty.textContent="没有匹配的选项";
+    empty.hidden=true;
+    list.append(empty);
+    sidebar.replaceChildren(list);
+    els.facetSidebar.hidden=false;
+    byId("facetLookup").hidden=false;
+    search.dataset.facetSearch=state.activeGroup;
+    search.oninput=()=>{
+      if (original) original();
+      const q=filterKey(search.value);
+      let any=false;
+      for (const {box,entry,options,selected} of sections) {
+        const whole=!q || entry.key.includes(q);
+        let found=whole || selected;
+        for (const opt of options) {
+          opt.hidden=!whole && !opt._terms.includes(q);
+          if (!opt.hidden) found=true;
+        }
+        box.hidden=!found && !entry.search.includes(q);
+        if (!box.hidden) any=true;
+      }
+      root.hidden=!!q;
+      empty.hidden=any;
+      sidebar.scrollTop=0;
+    };
+    if (previous) search.oninput();
+    sidebar.scrollTop=top;
+    artistView.updateTools();
+  }
 
   function nativeIndex(data) {
     const singles=new Set(data.single_ids);
-    const items=[],byId=new Map();
-    for (const type of Object.keys(nativeTypes)) {
+    const items=[],groups=new Map();
+    for (const type of nativeTypes) {
+      const all=[];
+      groups.set(type,all);
       for (const [id,name,slot,...keys] of data.groups[type] || []) {
         const parts=keys.map(key=>data.labels[key]);
-        const item={id,name,type,slot,topic:nativeTopic(type,parts),parts};
+        const item={id,name,type,slot,topic:groupNames[type],parts};
+        all.push(item);
         if (!singles.has(id)) items.push(item);
-        byId.set(id,item);
       }
     }
-    return {items,byId};
+    return {items,groups};
   }
   function index() {
     if (!pending) {
@@ -73,26 +258,31 @@ const allMaterials = (() => {
   async function sources() {
     const missing=[];
     const read=(task,label)=>task.catch(()=>{missing.push(label);return {items:[]};});
-    const [base,tools,personal]=await Promise.all([index(),read(toolsLibrary.load(),"扩展词库"),
+    const [base,table,tools,personal]=await Promise.all([index(),catalogWords.directory().catch(()=>null),read(toolsLibrary.load(),"扩展词库"),
       read(toolsLibrary.personal.load(),"我的 Tag")]);
-    return {base,tools,personal,missing:missing.concat(tools.missing || [])};
+    const subjects=new Map(Object.entries(table?.sections || {}).flatMap(([owner,keys])=>keys.map(key=>[key,owner])));
+    return {base,tools,personal,subjects,missing:missing.concat(tools.missing || [])};
   }
   function sameInputs(cache,{base,tools,personal}) {
     return cache && cache.base===base && cache.tools===tools && cache.personal===personal;
   }
-  function cards(data) {
+  function cards(data,fields) {
     if (sameInputs(cardCache,data)) return cardCache.items;
     const items=data.base.items.slice();
-    // The original IP-bearing HSR preset remains available in its source library.
+    const grouped=new Map(nativeTypes.map(id=>[id,[]]));
     for (const row of [...workStyles.items,...data.tools.items,...data.personal.items]) {
       if (row.id===workStyles.legacyId || row.parts.length<2) continue;
-      const topic=row.source==="my_tags" ? "我的 Tag" :
-        row.browse?.toolsCategory?.[0] || rename[row.category] || row.category || row.library;
+      const group=subject(row,data);
+      const topic=group===workStyles.source ? "作品画风" : groupNames[group];
       const parts=[row.category,row.library,...(row.browse?.toolsCategory || [])].filter(Boolean);
-      items.push({id:row.id,name:row.name,type:"tools",topic,row,parts,search:row.search,
-        names:[row.name,row.name_zh,row.raw].map(searchKey)});
+      const item={id:row.id,name:row.name,type:"tools",topic,row,parts,search:row.search,
+        names:[row.name,row.name_zh,row.raw].map(searchKey)};
+      grouped.get(group)?.push(item);
+      items.push(item);
     }
-    cardCache={...data,items};
+    const content=new Map();
+    for (const [id,extras] of grouped) content.set(id,prepareContent(id,fields.get(id),extras,data));
+    cardCache={...data,items,content};
     return items;
   }
 
@@ -123,32 +313,105 @@ const allMaterials = (() => {
     }
   }
 
+  // Cards and individual character words share ordering, title disambiguation
+  // and section boundaries. Searches can keep the first matching work first.
+  function seriesGroups(items,seriesOf,ranked=false) {
+    const works=new Map();
+    for (const item of items) {
+      const key=seriesOf(item) || "未标注作品";
+      if (!works.has(key)) works.set(key,[]);
+      works.get(key).push(item);
+    }
+    const names=new Map();
+    for (const key of works.keys()) {
+      const title=shortLabel(key);
+      names.set(title,(names.get(title) || 0)+1);
+    }
+    const ordered=[...works];
+    if (!ranked) ordered.sort(([a,x],[b,y])=>y.length-x.length || a.localeCompare(b,"en"));
+    return ordered.map(([series,items])=>{
+      const name=shortLabel(series);
+      return {title:names.get(name)>1 ? series : name,series,items};
+    });
+  }
+
+  function bySeries(items,rows=[],sections=[]) {
+    const characters=[],presets=new Map();
+    for (const item of items) {
+      if (!item.row) characters.push(item);
+      else {
+        if (!presets.has(item.section)) presets.set(item.section,[]);
+        presets.get(item.section).push(item);
+      }
+    }
+    for (const {title,series,items:cards} of seriesGroups(characters,item=>item.parts[0])) {
+      sections.push({title,series,total:cards.length});
+      rows.push(...cards);
+    }
+    for (const [title,cards] of presets) {
+      sections.push({title,total:cards.length});
+      rows.push(...cards);
+    }
+    return {rows,sections};
+  }
+
   // One ordered set of buckets supplies the left column, the complete list
   // and the scroll rail. Search/sort may reorder items only within a bucket.
-  function arrange(items,definitions,field,getKey,aliases) {
-    const buckets=new Map(definitions.map(([value])=>[value,[]]));
-    for (const item of items) buckets.get(getKey(item)).push(item);
-    if (!buckets.has(facetValue(field))) setFacetChoice(field,"");
-    const selected=facetValue(field);
-    const values=[{value:"",label:"全部",count:items.length}];
-    const rows=[],sections=[];
-    for (const [value,label,keywords] of definitions) {
-      const group=buckets.get(value);
-      if (!group.length && value!==selected) continue;
-      const search=new Set([keywords || ""]);
-      for (const item of group) for (const alias of aliases(item)) search.add(alias);
-      values.push({value,label,count:group.length,search:[...search]});
-      if (!group.length || (selected && selected!==value)) continue;
-      sections.push({title:label,total:group.length});
-      for (const item of group) rows.push(item);
+  function arrange(items,definitions,field,aliases) {
+    const buckets=new Map(definitions.map(d=>[d.title,[]]));
+    const memberships=new Map();
+    for (const item of items) {
+      buckets.get(item.topic)?.push(item);
+      for (const title of item.alsoIn || []) {
+        if (title!==item.topic) memberships.set(title,(memberships.get(title)||0)+1);
+      }
     }
-    const sidebar=els.facetFilters, top=sidebar.scrollTop;
-    const search=byId("filterSearch"), previous=search.value;
-    const focused=sidebar.contains(document.activeElement);
-    renderFacetFilters([{id:field,label:"分类",flat:true,values,total:values.length,searchable:true}]);
-    if (previous) {search.value=previous;search.oninput();}
-    if (focused) sidebar.querySelector(".facet-option.selected")?.focus({preventScroll:true});
-    sidebar.scrollTop=top;
+    const values=[],rows=[],sections=[];
+    for (const def of definitions) {
+      const {title,group,source}=def;
+      const bucket=buckets.get(title);
+      const terms=new Set();
+      for (const item of bucket) for (const alias of aliases(item)) terms.add(alias);
+      const key=[title,group.replace(/^words-/,""),source || ""].map(filterKey).join("\n");
+      const placed=bucket.length;
+      const total=state.query ? placed+(memberships.get(title)||0) : def.total ?? placed;
+      let choices=def.choices;
+      if (state.query && total) {
+        // Derive counts from the visible results only. A character index
+        // carries series names, so leave gender totals to the live facet.
+        const counts=new Map();
+        if (field==="browseTopic" && def.group!=="character") {
+          for (const item of bucket) {
+            const keys=item.category ? [item.category] : item.row ? [item.row.kind || item.row.browse?.toolsCategory?.[0] || item.row.category || "未分类"] : item.parts;
+            for (const value of keys) counts.set(value,(counts.get(value)||0)+1);
+          }
+          choices=choices.map(c=>({...c,count:c.members ?
+            c.members.reduce((n,key)=>n+(counts.get(key)||0),0) : counts.get(c.value) || counts.get(c.label)}))
+            .filter(c=>c.count);
+        } else choices=choices.map(c=>({...c,count:null}));
+      }
+      values.push({...def,key,placed,total,choices,search:[...terms].map(filterKey).join("\n")});
+      if (!placed) continue;
+      if (field==="browseTopic" && group==="character" && state.sort==="catalog") {
+        bySeries(bucket,rows,sections);
+        continue;
+      }
+      sections.push({title,total:placed});
+      if (field==="termLibrary" && !state.query) {
+        // Follow the sidebar within each topic, including the garment groups.
+        // Leave search results in relevance order.
+        const groups=new Map(choices.map(choice=>[choice.value,[]]));
+        for (const item of bucket) {
+          const category=item.path[0];
+          if (!groups.has(category)) groups.set(category,[]);
+          groups.get(category).push(item);
+        }
+        for (const group of groups.values()) rows.push(...group);
+      } else for (const item of bucket) rows.push(item);
+    }
+    menus.set(state.activeGroup,{values,field,total:items.length,query:state.query});
+    els.facetFilters.refreshScope=null;
+    mount();
     return {rows,sections};
   }
 
@@ -186,18 +449,90 @@ const allMaterials = (() => {
 
   async function load(seq,start,signal) {
     const query=state.query.trim();
-    const [data,found]=await Promise.all([sources(),query ?
+    const [data,fields,found]=await Promise.all([sources(),cardFields(),query ?
       api(materialIndex.url+"&q="+encodeURIComponent(query),{signal}) : null]);
     if (seq!==state.loadSeq) return;
-    const all=cards(data), keys=query.split(/\s+/).map(searchKey).filter(Boolean);
+    const all=cards(data,fields), keys=query.split(/\s+/).map(searchKey).filter(Boolean);
     const matches=found && new Set(found.matches);
     const filtered=query ? all.filter(item=>item.row ?
       (keys.length ? keys.every(k=>item.search.includes(k)) : item.row.raw===query) :
       matches.has(item.id)) : all.slice();
     updateCount(all.length,"组素材",data.missing);
     sortCards(filtered,query);
-    const {rows,sections}=arrange(filtered,cardSections(all,data.tools),"browseTopic",item=>item.topic,item=>item.parts);
+    const present=new Set(all.map(r=>r.topic));
+    const defs=cardMenu(data).filter(d=>present.has(d.title));
+    const {rows,sections}=arrange(filtered,defs,"browseTopic",item=>item.parts);
     state.matches={};
+    displayCards(rows,sections,start,"素材卡");
+  }
+
+  function combinedGroup(view=catalogView()) {
+    return allBranch() && cardCache?.content.get(view);
+  }
+
+  // Use the server's exact filtered membership and order within each work.
+  // This same compact index is already used by All, including on servers
+  // which only return markers for the twelve largest series.
+  async function renderCharacters(data,start,seq) {
+    const base=(await index()).groups.get("character");
+    if (seq!==state.loadSeq) return;
+    const {rows,sections}=bySeries(data.card_order.map(i=>base[i]));
+    displayCards(rows,sections,start,groupNames.character);
+  }
+
+  // Keep the backend's native order, including any current search and traits.
+  // Add the locally indexed cards to their corresponding sections. Each facet
+  // counts results with only its own selection lifted, just like the server.
+  function renderMixed(group,data,start) {
+    const view=catalogView(), selected=facetValue("category");
+    const extraOnly=selected && !group.native.has(selected) && !(view==="action" && poseMembers.has(selected));
+    const base=cardCache.base.groups.get(view);
+    const native=extraOnly ? [] : (data.card_order || []).map(i=>base[i]);
+    const counts=state.sidebarCounts;
+    counts.category ||= new Map([["",data.total]]);
+    if (extraOnly) for (const [id,row] of Object.entries(counts)) {
+      if (id!=="category") for (const key of row.keys()) row.set(key,0);
+    }
+    const query=state.query.trim().split(/\s+/).map(searchKey).filter(Boolean);
+    const filters=Object.entries(state.filters).filter(([,choices])=>choices.size);
+    const extra=[];
+    for (const item of group.extras) {
+      if (!query.every(k=>item.search.includes(k))) continue;
+      const misses=filters.filter(([id,choices])=>![...choices].some(v=>item.fields.get(id)?.has(v)));
+      if (!misses.length) extra.push(item);
+      for (const [id,row] of Object.entries(counts)) {
+        if (misses.some(([key])=>key!==id)) continue;
+        row.set("",(row.get("")||0)+1);
+        for (const key of item.fields.get(id)||[]) row.set(key,(row.get(key)||0)+1);
+      }
+    }
+    els.facetFilters.refreshScope?.();
+    const title=cardSectionTitle(view);
+    if (data.sort!=="catalog") {
+      const rows=native.concat(extra);
+      sortCards(rows,state.query);
+      return displayCards(rows,null,start,title);
+    }
+    if (view==="character" && !selected && !facetValue("series")) {
+      const {rows,sections}=bySeries(native.concat(extra));
+      return displayCards(rows,sections,start,title);
+    }
+    const buckets=new Map();
+    const markers=data.markers?.length ? data.markers : [{title,start:0}];
+    if (native.length) markers.forEach((marker,i)=>{
+      buckets.set(marker.title,native.slice(marker.start,markers[i+1]?.start));
+    });
+    for (const item of extra) {
+      const name=selected ? title : item.section;
+      if (!buckets.has(name)) buckets.set(name,[]);
+      buckets.get(name).push(item);
+    }
+    const sections=Array.from(buckets,([title,items])=>({title,total:items.length}));
+    displayCards([...buckets.values()].flat(),sections,start,title);
+  }
+
+  function displayCards(rows,sections,start,sectionTitle) {
+    const query=state.query.trim(), seq=state.loadSeq;
     catalogCount(rows.length);
     if (searching && !composing && query && state.query===els.searchInput.value)
       renderChoices({items:rows.slice(0,3).map(t=>t.row ? {...t.row,type:t.row.source==="my_tags" ? "my_tags" : "tools"} : t)});
@@ -206,7 +541,7 @@ const allMaterials = (() => {
       artistView.setItems(rows);
       const read=pageReader(rows);
       catalogFlow.show({
-        total:rows.length,sections,start,read,prepare:highlightedPromptWords,card,
+        total:rows.length,sections,start,read,sectionTitle,prepare:highlightedPromptWords,card,
         previews:()=>rows.filter(t=>t.row?.preview).map(t=>t.row),
         warm:(a,b)=>Promise.resolve(read(a,b)).catch(()=>{}),
         estimate:(_,width)=>cardHeight("clothing",width,false),
@@ -216,81 +551,155 @@ const allMaterials = (() => {
     showWordMatches(seq);
   }
 
-  function nativeCategory(item,raw) {
-    if (item.type==="clothing") return /swimsuit/.test(raw) ? "泳装" : "套装";
-    if (item.type==="scene") return "背景";
-    if (item.type==="character") return "角色图鉴";
-    const name=item.parts[0]?.split(" (")[0];
-    return ({"手势与指向":"手势","手臂与手位":"手臂姿势","腿部与伸展":"腿部姿势与移动",
-      "站立与移动":"腿部姿势与移动","服饰与发型":"日常行为","多人互动":"多人互动",
-      "持物与道具":"物体互动","招牌姿势":"招牌动作","日常行为":"日常行为",
-      "亲密动作":"亲密动作"})[name] || "基础姿势";
+  // A role preset describes a person, their outfit and their surroundings.
+  // Only the noun for the person may inherit the preset's identity and era.
+  // Match complete words; "sailor shirt" must never match "sailor".
+  const roleNames=new Set([
+    "alchemist","archer","artist","bard","barista","chef","dentist","doctor","druid","firefighter",
+    "gym teacher","idol","knight","maid","miko","monk","necromancer","ninja","nun","nurse",
+    "onmyouji","paladin","paramedic","pilot","pirate","plague doctor","police","priest","ronin",
+    "sailor","samurai","scientist","surgeon","teacher","traditional nun",
+    "android","cyborg","dwarf","elf","ghost","goblin","mermaid","shikigami"
+  ]);
+
+  // Prefer the local term index. Resolve ambiguous entries, and classify words
+  // not present in the flat dictionary by their head noun, not the card title.
+  const roleRules=[
+    ["action","物体互动",/^holding /],
+    ["action","日常行为",/^martial arts$/],
+    ["character","身体部位",/^(?:animal ears|cat ears|fox ears|pointy ears|antlers|horns|black wings|mechanical limbs|robot joints|single mechanical arm)$/],
+    ["scene","背景",/^(?:cowboy western|cyberpunk|medieval|victorian|western|animal|mecha)$/],
+    ["artist","色彩光影",/^(?:dark aura|magic|magic circle|holographic interface)$/],
+    ["clothing","头饰",/(?:^| )(?:hat|cap|helmet|helm|headdress|hood|hairnet|tricorn|eboshi|guan hat|head chain|headphones|headset|head-mounted display|tiara|halo|kabuto \(helmet\)|xiao guan \(headdress\))$/],
+    ["clothing","面部配饰",/(?:^| )(?:eyewear|glasses|eyepatch|mask|balaclava|mouthguard)$/],
+    ["clothing","耳饰",/^earpiece$/],
+    ["clothing","衬衫",/(?:^| )shirt$/],
+    ["clothing","制服",/(?:^| )(?:uniform|scrubs)$/],
+    ["clothing","护甲",/(?:^| )(?:armor|breastplate|pauldrons|greaves|suneate|sode|kusazuri|exoskeleton|chainmail|shin guards|knee pads)$/],
+    ["clothing","手部配饰",/(?:^| )(?:gloves?|bracers?)$/],
+    ["clothing","外套",/(?:^| )(?:blazer|coat|raincoat|labcoat|jacket|cloak|cape|capelet)$/],
+    ["clothing","上衣",/(?:^| )(?:vest|sports bra|tabard|tunic)$/],
+    ["clothing","裙子",/(?:^| )(?:dress|skirt)$/],
+    ["clothing","裤子",/^slacks$/],
+    ["clothing","鞋子",/(?:^| )boots$/],
+    ["clothing","连体服",/^(?:bodysuit|coveralls|overalls)$/],
+    ["clothing","传统服饰",/(?:^| )(?:hanfu|haori|hakama|kimono|yuanlingpao|chinese clothes|japanese clothes|roman clothes)$/],
+    ["clothing","套装",/(?:^| )(?:clothes|suit|robe|apron|sportswear)$/],
+    ["clothing","衣领与袖口",/(?:^| )(?:sleeves|collar|cuffs|ruff)$/],
+    ["clothing","纹样与材质",/^(?:camouflage|metal|fur trim)$/],
+    ["clothing","服装细节",/^(?:double-breasted|frills|neon trim)$/],
+    ["clothing","颈部配饰",/(?:^| )(?:cravat|necklace|neck ribbon|shawl|prayer beads)$/],
+    ["clothing","包袋",/(?:^| )(?:bag|backpack|satchel|briefcase|pouch)$/],
+    ["clothing","身体配饰",/(?:^| )(?:belt|badge|insignia|holster|strap|name tag|id card|ribbon|beads|bandages|jewelry|jade|pocket watch|talisman|epaulettes)$/],
+    ["clothing","武器",/(?:^| )(?:shield|weapon|lance|flintlock|cutlass|jian \(weapon\)|wand|staff|quiver|baton|crosier)$/]
+  ];
+  function roleClassifier(index) {
+    const known=new Map();
+    for (const {owner,row,path} of index) {
+      if (row.parts.length!==1 || !owner || owner==="expression") continue;
+      const key=promptWordKey(row.parts[0]);
+      if (!known.has(key)) known.set(key,[]);
+      known.get(key).push({owner,path});
+    }
+    return (raw,path)=>{
+      const key=basePromptKey(promptWordKey(raw));
+      if (roleNames.has(key)) return {owner:"character",path};
+      const options=known.get(key) || [];
+      if (options.length===1 && !["身体部位","二次元属性","耳饰"].includes(options[0].path[0])) return options[0];
+      for (const [owner,category,pattern] of roleRules) {
+        if (!pattern.test(key)) continue;
+        return options.find(r=>r.owner===owner && r.path[0]===category) || {owner,path:[category]};
+      }
+      return options[0] || {owner:"clothing",path:["随身道具"]};
+    };
+  }
+
+  // Split a preset once, before building any word page. The single-word
+  // directory must not require loading personal folders or private sources.
+  function splitTerms(parents,index) {
+    const lookup=new Map(index.map(r=>[r.row.id,r]));
+    const identityPart=roleClassifier(index), pieces=[];
+    for (const parent of parents) {
+      if (parent.parts.length<2) continue;
+      const original=lookup.get(parent.id);
+      const presetOwner=original?.owner || subject(parent);
+      const presetPath=parent.source==="qianteng" ? ["穿搭细节",toolsLibrary.sectionName(parent)] :
+        parent.source==="composition_style" ? ["构图描述",toolsLibrary.sectionName(parent)] :
+        original?.path || [parent.category];
+      const sourceNames=[parent.library,parent.name,parent.name_zh,...(parent.browse?.toolsCategory || [])]
+        .filter(Boolean).map(searchKey).join("\n");
+      const identity=presetPath[0]==="身份设定";
+      for (const [i,raw] of parent.parts.entries()) {
+        const {owner,path}=identity ? identityPart(raw,presetPath) : {owner:presetOwner,path:presetPath};
+        // A query for "sailor" should not retrieve every object on the sailor card.
+        const origin=identity && path!==presetPath ? searchKey(parent.library) : sourceNames;
+        const zh=wordZh(raw,parent.tooltip_zh) || raw;
+        const row={id:parent.id+"-part-"+i,source:parent.source,raw,name:raw,name_zh:zh,parts:[raw]};
+        const names=[raw,zh].map(searchKey);
+        const search=[...names,origin,...path.map(searchKey)].join("\n");
+        pieces.push({row,zh,owner,path,names,search});
+      }
+    }
+    return pieces;
   }
 
   function collectWords(data,native,paths,clothes,faces,adult) {
-    const records=new Map();
-    // Keep the first exact standalone example and collect alternate names.
-    // An R18 pick changes the prefix, and negatives have a different target.
-    function add(row,category,zh,aliases=[],extraSearch="") {
+    const records=new Map(),sources=new Map();
+    const lookup=new Map(paths.items.map(r=>[r.row.id,r]));
+    function add(row,topic,zh,aliases=[],extraSearch="",{parent,path}={}) {
       const raw=row.parts[0], word=promptWordKey(raw);
       if (!word) return;
-      category=rename[category] || category;
       const scope=!row.adult ? "positive" : row.adult.stage==="负面" ? "negative" : "r18";
       const key=scope+":"+word;
       const names=[raw,zh,...aliases].filter(Boolean).map(searchKey);
-      const search=[...names,searchKey(category),extraSearch].join("\n");
+      const search=[...names,searchKey(topic),extraSearch].join("\n");
+      // The topic selects a sidebar branch. The original path supplies the
+      // section title, rail destination and accessible label for each word.
+      const entry={row,zh,key,names,path:path?.length ? path : [topic],topic,search};
+      if (parent?.source==="my_tags") {
+        if (!sources.has(parent.source)) sources.set(parent.source,new Map());
+        const rows=sources.get(parent.source);
+        if (!rows.has(parent)) rows.set(parent,[]);
+        rows.get(parent).push(entry);
+      }
       const old=records.get(key);
       if (old) {
         old.search+="\n"+search;
-        return;
-      }
-      records.set(key,{row,zh,key,names,path:[category],search});
+        (old.alsoIn ||= new Set()).add(topic);
+      } else records.set(key,{...entry});
     }
 
-    // Library records are shared with the specialist tabs. Never attach
-    // derived labels, thumbnails or extracted fields to those original objects.
-    const lookup=new Map(paths.items.map(r=>[r.row.id,r]));
-    for (const row of data.tools.items) {
-      if (row.parts.length!==1) continue;
-      const record=lookup.get(row.id);
+    // Prefer the dictionary order over import order for duplicates such as
+    // long hair (hairstyle and anatomy). Filters still see every membership.
+    function addSingle(row,record) {
       const raw=row.parts[0],zh=record?.zh || wordZh(raw,row.tooltip_zh) || row.name;
-      add({...row,raw},row.category,zh,[row.name],record?.search || row.search);
+      const topic=wordTopic(record?.owner || subject(row,data)) || "角色与外观";
+      const path=record?.path || [toolsLibrary.sectionName(row)];
+      add({...row,raw},topic,zh,[row.name],record?.search || row.search,{path});
     }
-    for (const record of clothes) add(record.row,record.path[0],record.zh,[],record.search);
+    for (const record of paths.items) {
+      const row=record.row;
+      if (row.source==="raven" && row.parts.length===1) addSingle(row,record);
+    }
+    for (const row of data.tools.items) {
+      if (row.parts.length===1 && !lookup.has(row.id)) addSingle(row);
+    }
+    for (const record of clothes) add(record.row,groupNames.clothing,record.zh,[],record.search,{path:record.path});
     for (const tag of native) {
-      const raw=promptParts(tag.raw).map(v=>v.trim()).find(Boolean);
-      if (!raw) continue;
-      const item=data.base.byId.get(tag.id);
-      const zh=wordZh(raw,tag.tooltip_zh) || tag.name_zh || tag.name;
-      const preview=tag.cached ? tag.image : "";
-      const row={id:tag.id,source:tag.type,raw,name:raw,name_zh:zh,parts:[raw],
-        tooltip_zh:tag.tooltip_zh,preview};
-      add(row,nativeCategory(item,raw),zh,[tag.name,tag.name_zh,...item.parts,...(tag.aliases || [])]);
+      const record=lookup.get(tag.id) || catalogWords.singleRecord(tag);
+      if (record) add(record.row,wordTopic(tag.type),record.zh,[tag.name,tag.name_zh],record.search,{path:record.path});
     }
     for (const face of faces.items) {
       const raw=face.en.replace(/[()]/g,"\\$&");
       add({id:"face-"+face.en,source:"expression",raw,name:face.en,name_zh:face.zh,parts:[raw]},
-        "面部表情",face.zh,[face.label,...face.keys]);
+        "表情",face.zh,[face.label,...face.keys]);
     }
-
-    // A single click in Words adds only the selected field. Retain weights,
-    // escaped commas and grouped expressions exactly as the editor parses them.
-    // Never present a whole outfit's picture as the image of a single detail.
-    for (const parent of data.tools.items) {
-      if (parent.parts.length<2) continue;
-      const category=parent.source==="qianteng" ? "穿搭细节" :
-        parent.source==="composition_style" ? "构图描述" : parent.category;
-      const sourceNames=[parent.library,parent.name,parent.name_zh,...(parent.browse?.toolsCategory || [])]
-        .filter(Boolean).map(searchKey).join("\n");
-      for (const [i,raw] of parent.parts.entries()) {
-        const zh=wordZh(raw,parent.tooltip_zh) || raw;
-        add({id:parent.id+"-part-"+i,source:parent.source,raw,name:raw,name_zh:zh,parts:[raw]},
-          category,zh,[],sourceNames);
-      }
+    for (const {row,owner,path,zh,search} of paths.pieces || splitTerms(data.tools.items,paths.items)) {
+      add(row,wordTopic(owner),zh,[],search,{path});
     }
     for (const row of data.personal.items) {
-      if (row.parts.length===1) add({...row,raw:row.parts[0]},"我的 Tag",
-        wordZh(row.parts[0],row.tooltip_zh) || row.name,[row.name],row.search);
+      if (row.parts.length===1) add({...row,raw:row.parts[0]},groupNames.my_tags,
+        wordZh(row.parts[0],row.tooltip_zh) || row.name,[row.name],row.search,{parent:row});
     }
     for (const item of adult.items) {
       const raw=item.en;
@@ -298,8 +707,9 @@ const allMaterials = (() => {
         "R18",item.zh,["成人词条"],item.search);
     }
     const items=[...records.values()];
-    const definitions=categoriesFor(new Set(items.map(r=>r.path[0])),wordOrder);
-    return {group:"words-all",items,definitions,missing:data.missing};
+    const present=new Set(items.map(r=>r.topic));
+    const definitions=termMenu(sources,faces,adult).filter(d=>present.has(d.title) || sources.has(d.source));
+    return {group:"words-all",items,definitions,sources,missing:data.missing};
   }
 
   async function words() {
@@ -322,8 +732,42 @@ const allMaterials = (() => {
     updateCount(data.items.length,"个词条",data.missing);
     state.facetData=data;
     const items=catalogWords.matches(data,query);
-    return arrange(items,data.definitions,"termCategory",r=>r.path[0],r=>[r.zh,r.row.raw]).rows;
+    const {rows}=arrange(items,data.definitions,"termLibrary",r=>[r.zh,r.row.raw]);
+    // Maintain sidebar counts and order while letting an exact clothing
+    // match come before similarly named character variants in search.
+    return query.trim() ? items : rows;
   }
 
-  return {load,words,termRows,reset(){pending=null;cardCache=null;termCache=null;}};
+  // Personal folders stay separate from the shared content categories.
+  const sourceWords={
+    async load() {
+      const data=await words();
+      return {group:"words-source",parents:data.sources.get("my_tags") || new Map()};
+    },
+    facets({parents},filters) {
+      return toolsLibrary.personal.facets({items:[...parents.keys()]},filters);
+    },
+    render(data) {
+      const fields=this.facets(data,state.filters);
+      const terms=state.query.trim().split(/\s+/).map(searchKey).filter(Boolean);
+      const matches=new Map();
+      for (const [parent,entries] of data.parents) {
+        const found=terms.length ? entries.filter(r=>terms.every(k=>r.search.includes(k))) : entries;
+        if (found.length) matches.set(parent,found);
+      }
+      const {rows,counts}=communityFilters.filter([...matches.keys()],fields,state.filters,
+        parent=>matches.get(parent).map(r=>r.key));
+      state.sidebarCounts=counts;
+      const chosen=new Map();
+      for (const parent of rows) {
+        const title=toolsLibrary.sectionName(parent);
+        for (const entry of matches.get(parent)) {
+          if (!chosen.has(entry.key)) chosen.set(entry.key,{...entry,path:[title]});
+        }
+      }
+      catalogWords.render(data,[...chosen.values()]);
+    }
+  };
+
+  return {load,words,splitTerms,termRows,seriesGroups,pageReader,combinedGroup,renderMixed,renderCharacters,enter,mount,shortLabel,sourceWords,reset(){pending=null;cardCache=null;termCache=null;nativeFields=null;menus.clear();}};
 })();

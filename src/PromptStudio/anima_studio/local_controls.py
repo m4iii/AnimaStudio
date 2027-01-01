@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import secrets
 import struct
+import subprocess
 
 SETTING_BOUNDS = {"image_width": (64, 4096), "image_height": (64, 4096),
                   "steps": (1, 150), "cfg": (0, 30)}
@@ -38,6 +39,13 @@ def find_node():
 TOOLS = find_node()
 LORAS = ROOT / "LoRA"
 BASE = ROOT / "Models/diffusion_models/anima-base-v1.0.safetensors"
+
+def show_in_explorer(path, *, select=True):
+    """Open a directory or select a file already validated by its owning store."""
+    explorer = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "explorer.exe"
+    args = ["/select,", str(path)] if select else [str(path)]
+    subprocess.Popen([str(explorer), *args], shell=False)
+
 
 def header(path):
     with path.open("rb") as f:

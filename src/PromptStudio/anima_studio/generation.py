@@ -4,6 +4,9 @@ Prompt selection and queue policy differ by mode. Graph binding, record creation
 saving and the public response are shared by every generated frame.
 """
 import json
+from collections import deque
+from time import monotonic
+from .performance import policy
 
 from .config import project_path, workflow_option_by_id, workflow_option_payload, workflow_option_payloads
 from .local_controls import generation_limits
@@ -116,17 +119,27 @@ class GenerationService:
         # effective positive text goes into the workflow, including random runs.
         if negative is None:
             negative = self.prompt_negative(payload, workflow_id)
-        filtered = effective_prompt(positive, negative)
+        picks = payload.get("base_tags" if "base_prompt" in payload else "fixed_tags") if random else payload.get("tags")
+        filtered = effective_prompt(positive, negative, picks)
         parts = {"raw_prefix": payload.get("raw_prefix", self.config["raw_prompt"]["default_prefix"]),
                  "extra_direction": payload.get("extra_direction", "")}
         source = positive if random else payload.get("positive_source", positive)
-        if isinstance(source, str) and source != filtered and effective_prompt(source, negative) == filtered:
+        if isinstance(source, str) and source != filtered and effective_prompt(source, negative, picks) == filtered:
             parts["positive_source"] = source
         return self.tags.escape_artist_tags(filtered), parts
 
     def random_plan(self, payload, workflow_id):
         prefix = payload.get("raw_prefix", self.config["raw_prompt"]["default_prefix"])
         return RandomPlan(payload, prefix, self.prompt_negative(payload, workflow_id))
+
+    def validate_queue_edit(self, kind, payload, changes):
+        from .batches import check_workflow
+
+        workflow_id = workflow_config_from_payload(payload, self.config)["id"]
+        if changes.keys() & {"workflow_id", "loras"}:
+            check_workflow(self.config, dict(payload, workflow_id=workflow_id, loras=payload.get("loras", [])))
+        if kind == "random":
+            self.random_plan(payload, workflow_id)
 
     def label_result(self, items, values):
         # Annotate an API copy only. Keep the graph, source cards and captured
@@ -150,7 +163,8 @@ class GenerationService:
         if index == 0 and "random_preview_edit" in payload:
             if not plan.additive or not payload.get("random_plan_seed"):
                 raise ValueError("缺少试搭编号，请重新试搭")
-            return apply_preview_edit(payload["random_preview_edit"], selected, final, parts, summary)
+            selected, final, parts, summary = apply_preview_edit(
+                payload["random_preview_edit"], selected, final, parts, summary)
         return selected, final, parts, summary
 
     def preview(self, payload):
@@ -184,6 +198,7 @@ class GenerationService:
                     final_prompt=final, prompt_parts=parts)
 
     def prepare_frame(self, payload, settings, plan=None, index=0):
+        started=monotonic()
         if plan is None:
             selected, final, parts, mode = self.manual_prompt(payload, settings["workflow_id"])
             extra = {}
@@ -192,15 +207,19 @@ class GenerationService:
             mode, extra = "raw", {"random_plan": summary}
         # Bind on every frame: a random seed must not be reused across a batch.
         graph, path, meta = self.workflow_service.write_prompt(final, controls=payload, **settings)
-        return graph, dict(final_prompt=final, prompt_parts=parts, mode=mode, selected_tags=tag_values(selected),
+        return graph, dict(prepare_s=round(monotonic()-started,4),final_prompt=final, prompt_parts=parts, mode=mode, selected_tags=tag_values(selected),
                            tags=gallery_tags(selected), workflow_path=path, workflow=meta,
                            image_size=settings["image_size"], sampling=settings["sampling"], **extra)
 
     def finish(self, details, comfy, graph, index=None):
+        timing=comfy.setdefault("timing",{})
+        timing["prepare_s"]=details.pop("prepare_s",0)
+        started=monotonic()
         label = f"random-{index:02d}" if "random_plan" in details else "selected"
         saved = self.generated_assets.save_run(**details, comfy_payload=comfy, workflow_graph=graph, label=label)
+        timing["gallery_save_s"]=round(monotonic()-started,4)
         result = dict(details, ok=True, comfyui=comfy, saved=saved,
-                      tooltip_zh=self.label_result(details["tags"], details["selected_tags"]),
+                      tooltip_zh=self.label_result(details["tags"], [*details["selected_tags"],details["final_prompt"]]),
                       metadata={"prompt_parts": details["prompt_parts"]})
         if index is not None:
             result["index"] = index
@@ -223,27 +242,39 @@ class GenerationService:
                 report.control.check()
             comfy = {"submitted": False, "prompt_id": None, "images": []}
             if payload.get("submit_to_comfyui"):
+                decision=policy(report,settings)
+                if report and decision["rest_ms"]:
+                    report.control.wake.wait(decision["rest_ms"]/1000)
+                    report.control.check()
                 comfy = self.comfyui.generate(graph, report) if report else self.comfyui.generate(graph)
             yield self.finish(details, comfy, graph, index+1 if plan is not None or count>1 else None)
 
     def queued_manual(self, payload, settings, count, report):
-        # Submit every workflow before waiting for the first result. Each
-        # workflow resolves its own random seed, or reuses the locked value.
-        pending = []
-        errors = []
-        for index in range(1, count+1):
-            if report.control.mode:
+        # Bound outstanding tickets. Once a submission or collection is uncertain,
+        # only drain already accepted work; never repeat a POST automatically.
+        pending=deque()
+        errors=[]
+        sent=0
+        while pending or (sent<count and not errors and not report.control.mode):
+            decision=policy(report,settings)
+            if not pending and decision["rest_ms"] and not report.control.mode:
+                report.control.wake.wait(decision["rest_ms"]/1000)
+            while (len(pending)<decision["window"] and sent<count and not errors
+                   and not report.control.mode):
+                try:
+                    workflow,details=self.prepare_frame(payload,settings)
+                    ticket=self.comfyui.submit(workflow,report)
+                    sent+=1
+                    pending.append((sent,ticket,details,workflow))
+                    report("submitting",sent,count)
+                except TaskCancelled:
+                    break
+                except Exception as exc:
+                    errors.append(f"已确认入队 {sent}/{count} 次，第 {sent+1} 次提交失败：{exc}")
+                    break
+            if not pending:
                 break
-            try:
-                workflow, details = self.prepare_frame(payload, settings)
-                pending.append((self.comfyui.submit(workflow, report), details, workflow))
-                report("submitting", index, count)
-            except TaskCancelled:
-                break
-            except Exception as exc:
-                errors.append(f"已确认入队 {len(pending)}/{count} 次，第 {index} 次提交失败：{exc}")
-                break  # Never retry a POST whose acknowledgement may have been lost.
-        for index, (ticket, details, workflow) in enumerate(pending, 1):
+            index,ticket,details,workflow=pending.popleft()
             report("queued", index=index)
             try:
                 result = self.finish(details, self.comfyui.collect(ticket, report), workflow, index)

@@ -43,12 +43,9 @@ const workStyles = (() => {
   function render() {
     const kind=facetValue("workKind");
     const items=matches(state.query);
-    for (const opt of els.facetFilters.querySelectorAll('[data-facet-option="workKind"]')) {
-      const value=opt.dataset.value;
-      const n=items.filter(r=>!value || r.kind===value).length;
-      opt.lastElementChild.textContent=n.toLocaleString();
-      opt.disabled=!!value && !n && kind!==value;
-    }
+    const counts=new Map([["",items.length]]);
+    for (const row of items) counts.set(row.kind,(counts.get(row.kind)||0)+1);
+    state.sidebarCounts={workKind:counts};
     const rows=items.filter(row=>!kind || row.kind===kind);
     catalogCount(rows.length);
     els.pageInfo.textContent="作品画风 · "+rows.length+" 项";
@@ -60,7 +57,8 @@ const workStyles = (() => {
       els.tagGrid.append(message);
       return;
     }
-    catalogFlow.show({items:rows,card:row=>toolsLibrary.card(row),sync:syncTooltipWords,previews:()=>rows});
+    catalogFlow.show({items:rows,sectionTitle:"作品画风",markers:catalogMarkers(rows,row=>family[row.kind]),
+      card:row=>toolsLibrary.card(row),sync:syncTooltipWords,previews:()=>rows});
   }
   function preset(row) {
     return {id:row.id,type:"tools",source:"Studio",source_group:source,
