@@ -22,12 +22,12 @@
   },
   "files": {
     "PromptStudio/app.py": {
-      "sha256": "603b7a0b796b0c0f056eb17af14777a412e3964a57fdac5a581da3c78d11c237",
+      "sha256": "f88cdfd444a74fdda2937ecf4592c0553d49d785fb0e871c134013d413edbd86",
       "lines": "app.py",
       "file": "changes/PromptStudio/app.py.part"
     },
     "PromptStudio/anima_studio/studio_update.py": {
-      "sha256": "4d4e9e514804b196989d22cf8c99aec7254a00fd87718803976b45c401b9b9b6",
+      "sha256": "03f54b8635dae491fd102eb01e1361e1afd74ba6fb1dfcf920849c4ee265b302",
       "file": "src/PromptStudio/anima_studio/studio_update.py"
     },
     "PromptStudio/prompt.txt": {
@@ -65,7 +65,7 @@
       "file": "changes/PromptStudio/anima_studio/anima_tools_catalog.py.part"
     },
     "PromptStudio/anima_studio/app_factory.py": {
-      "sha256": "226ff8be88171c441af416d2a5c0acc70fa819463291fa7a2cce2d5e2c8dc47b",
+      "sha256": "262663c151f479717635c2db2729871af3a853642beef0e9506ef975631edcea",
       "lines": "anima_studio/app_factory.py",
       "file": "changes/PromptStudio/anima_studio/app_factory.py.part"
     },
@@ -340,7 +340,7 @@
       "file": "src/extra_model_paths.yaml"
     },
     "PromptStudio/requirements.txt": {
-      "sha256": "933740d17e866f6e38c81216f56972563b5757fe59cdc5ceb9bc4225c8021bd7",
+      "sha256": "ff99eb1c9c0586f0fab32dda8193cf24d73dc8ae977596b16cc7e61624382267",
       "file": "src/PromptStudio/requirements.txt"
     },
     "Scripts/test_studio_release.py": {
@@ -455,14 +455,20 @@
       "sha256": "7b76ea89aa258a07099f2508f5ba66f62e578c594ebf09e1128836dbdbc702f5",
       "file": "src/PromptStudio/static/studio-operations.js"
     },
-    "PromptStudio/static/compare.html": {
-      "sha256": "c7cb4e6ecb208741b7d66e264caaed5b12001315a469945828993b2591378daa",
-      "file": "src/PromptStudio/static/compare.html"
-    },
     "PromptStudio/static/compare.css": {
       "sha256": "b9c01ec84c396489ee5a9444ba33f8f2b77a26bf164af574055bb4e370fc3b70",
       "file": "src/PromptStudio/static/compare.css"
     },
+    "PromptStudio/anima_studio/compare_page.py": {
+      "sha256": "f55c7d7c7118e872dc5dd0c12eaf65211441e654c45915f59d009d6f9b3edbeb",
+      "file": "src/PromptStudio/anima_studio/compare_page.py"
+    },
+    "PromptStudio/anima_studio/studio_dependencies.py": {
+      "sha256": "548b98ab1f4630b707a10f77b609c3cd3bb7a51846a5e1f9f8b3abd937b7c431",
+      "file": "src/PromptStudio/anima_studio/studio_dependencies.py"
+    }
+  },
+  "tests": {
     "Scripts/test_generation_tasks.py": {
       "sha256": "dda442b29a0c9763c1d93b34bbc488c543d52e977e9180c4e559106c475ca11f",
       "file": "src/Scripts/test_generation_tasks.py"

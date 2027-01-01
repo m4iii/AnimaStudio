@@ -15,7 +15,7 @@ import time
 import zipfile
 
 BASE_MARK = re.compile(r"@@ANIMA_BASE (\d+) (\d+)\n?")
-PROGRAM = re.compile(r"PromptStudio/(?:app\.py|anima_studio/[a-z_][a-z0-9_]*\.py|static/(?:[a-z][a-z0-9_-]*\.(?:js|css)|index\.html|anima\.svg))")
+PROGRAM = re.compile(r"PromptStudio/(?:app\.py|requirements\.txt|anima_studio/[a-z_][a-z0-9_]*\.py|static/(?:[a-z][a-z0-9_-]*\.(?:js|css|html)|anima\.svg))")
 VERSION_FILE = "PromptStudio/anima_studio/studio_release.py"
 INDEX = "PromptStudio/static/index.html"
 META = "Runtime/studio-update/assembly.json"
@@ -94,8 +94,8 @@ def prepare(root, current, info, stream):
     if old["version"] != current:
         raise ValueError("运行版本和安装记录不一致，请先重启 Studio。")
     tag = info["latest"]
-    if not re.fullmatch(r"v0\.\d{1,5}\.\d{1,5}(?:-(?:alpha|beta)\.\d{1,5})?", tag, re.ASCII):
-        raise ValueError("跨主版本更新请查看发布说明。")
+    if not re.fullmatch(r"v\d{1,5}\.\d{1,5}\.\d{1,5}(?:-(?:alpha|beta)\.\d{1,5})?", tag, re.ASCII):
+        raise ValueError("发布版本号格式无效。")
     stream.seek(0)
     body = stream.read()
     if len(body) != info["size"] or digest(body) != info["sha"]:
@@ -125,15 +125,14 @@ def prepare(root, current, info, stream):
                 raise ValueError("上游基础文件已变化，停止自动安装。")
             original[key] = text
         oldfiles, newfiles = old["files"], new["files"]
-        if not isinstance(newfiles,dict) or len(newfiles)>512 or oldfiles.keys()-newfiles.keys():
+        if (not isinstance(newfiles,dict) or len(newfiles)>512 or
+                any(not name.startswith("Scripts/test_") for name in oldfiles.keys()-newfiles.keys())):
             raise ValueError("此版本需要迁移文件，请查看发布说明。")
-        if newfiles["PromptStudio/requirements.txt"] != oldfiles["PromptStudio/requirements.txt"]:
-            raise ValueError("此版本需要变更 Python 环境，已保留当前版本。")
         for name, entry in newfiles.items():
             prev = oldfiles.get(name, {})
             if not PROGRAM.fullmatch(name):
                 # Tests and examples are not part of the running application.
-                if (name not in oldfiles or not name.startswith("Scripts/") and entry != prev):
+                if not name.startswith("Scripts/") and entry != prev:
                     raise ValueError("此版本需要更新程序目录以外的文件，请查看发布说明。")
                 continue
             if prev.get("sha256") == entry["sha256"]:
@@ -156,6 +155,11 @@ def prepare(root, current, info, stream):
             plan[name] = (saved, content)
         if INDEX not in plan or VERSION_FILE not in plan:
             raise ValueError("升级包缺少前端或后端版本标记。")
+    return stage(root, current, tag, plan, before, manifest)
+
+
+def stage(root, current, tag, plan, before, manifest):
+    """The installer and the page updater share backups and rollback."""
     plan[META] = (before, manifest)
     run = secrets.token_hex(12)
     job = root / "Backups" / ("Studio-" + current + "-" + run)
@@ -319,7 +323,9 @@ def serve(app, host, port, root):
         with app.test_client() as client:
             health=client.get("/api/health")
             page=client.get("/")
-            if (health.status_code!=200 or health.json.get("root")!=str(root)
+            comparison=client.get("/compare")
+            if (comparison.status_code!=200 or b"compare.js" not in comparison.data or
+                    health.status_code!=200 or health.json.get("root")!=str(root)
                     or page.status_code!=200 or b'id="studioVersion"' not in page.data):
                 raise RuntimeError("升级后自检失败")
             page.close()

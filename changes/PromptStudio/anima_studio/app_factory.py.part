@@ -421,8 +421,10 @@ WORD_EXAMPLES = {
             return "",404
 @@ANIMA_BASE 360 365
     @app.get("/compare")
+    @app.get("/static/compare.html")
     def compare_page():
-        return app.send_static_file("compare.html")
+        from .compare_page import PAGE
+        return PAGE
 
     @app.get("/api/compare")
     def comparison():

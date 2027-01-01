@@ -6,12 +6,12 @@ from pathlib import Path
 import re
 import tempfile
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
-from assemble import HERE, inside, read, digest, materialize
+from assemble import HERE, inside, read, digest, materialize, entries
 
 ROOT_FILES = ("README.md", "CHANGELOG.md", "LICENSE", "NOTICE.md", ".gitignore", ".gitattributes",
               "assemble.py", "assembly.json", "release.py", "Install.cmd", "deploy.py",
-              "test_deploy.py", "migration-0.1.0.json", "docs/images/studio.png", "docs/images/loras.png")
-VERSION = re.compile(r"v0\.(?:0|[1-9][0-9]{0,4})\.(?:0|[1-9][0-9]{0,4})(?:-(?:alpha|beta)\.(?:0|[1-9][0-9]{0,4}))?")
+              "test_deploy.py", "requirements.txt", "migration-0.1.0.json", "docs/images/studio.png", "docs/images/loras.png")
+VERSION = re.compile(r"v(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){2}(?:-(?:alpha|beta)\.(?:0|[1-9][0-9]{0,4}))?")
 JSON_FILES = {"Workflows/base.json", "Workflows/custom.json", "Workflows/turbo.json",
               "PromptStudio/anima_studio/tools_zh.json", "PromptStudio/static/wardrobe.json",
               "PromptStudio/static/catalog-paths.json"}
@@ -19,7 +19,7 @@ JSON_FILES = {"Workflows/base.json", "Workflows/custom.json", "Workflows/turbo.j
 
 def inputs(recipe):
     paths = set(ROOT_FILES)
-    for dest, entry in recipe["files"].items():
+    for dest, entry in entries(recipe):
         if "file" not in entry:
             continue
         path = entry["file"]
@@ -43,7 +43,7 @@ def main():
     recipe = json.loads((HERE / "assembly.json").read_bytes())
     tag = recipe["version"]
     if not VERSION.fullmatch(tag) or "## "+tag+"\n" not in read(HERE/"CHANGELOG.md"):
-        parser.error("请检查 v0.x.y 版本及变更记录")
+        parser.error("请检查版本号及变更记录")
     paths = inputs(recipe)
     with tempfile.TemporaryDirectory() as tmp:
         built = Path(tmp).resolve()

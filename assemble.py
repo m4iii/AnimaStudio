@@ -26,6 +26,15 @@ def digest(text):
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def entries(recipe):
+    # Development tests ship in source installs, outside the running program's update set.
+    yield from recipe["files"].items()
+    for name, entry in recipe.get("tests", {}).items():
+        if name in recipe["files"] or not re.fullmatch(r"Scripts/test_[a-z_0-9]+\.py", name):
+            raise ValueError("无效的测试文件 " + name)
+        yield name, entry
+
+
 def materialize(source, output, recipe, *, refresh=False):
     original = {}
     for rel, expected in recipe["base"].items():
@@ -33,7 +42,7 @@ def materialize(source, output, recipe, *, refresh=False):
         if digest(body) != expected:
             raise ValueError(f"上游文件不匹配 {rel}，请使用提交 {recipe['commit']} 的干净源码。")
         original[rel] = body
-    for rel, record in recipe["files"].items():
+    for rel, record in entries(recipe):
         dest = inside(output, rel)
         dest.parent.mkdir(exist_ok=True, parents=True)
         if "base" in record:

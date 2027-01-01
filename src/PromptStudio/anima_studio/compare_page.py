@@ -1,4 +1,6 @@
-<!doctype html>
+"""Serve /compare as an independent document, including on older page updaters."""
+
+PAGE = """<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
@@ -21,3 +23,4 @@
 <script src="/static/compare.js?v=1"></script>
 </body>
 </html>
+"""

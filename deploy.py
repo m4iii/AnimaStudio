@@ -1,4 +1,4 @@
-"""Windows first-run discovery. Reads only explicit paths and bounded local locations."""
+"""Set up a new Studio or update the program in an existing workspace."""
 import argparse
 import http.client
 import json
@@ -13,6 +13,9 @@ import tempfile
 import venv
 
 from assemble import HERE, digest, inside, materialize, prepare, read, save_installation
+
+sys.path.insert(0, str(HERE/"src/PromptStudio"))
+from anima_studio import studio_dependencies, studio_update
 
 RECIPE = json.loads((HERE / "assembly.json").read_bytes())
 BASE = "anima-base-v1.0.safetensors"
@@ -159,6 +162,18 @@ def model_info(dirs, port, online):
     return output
 
 
+def transfer_tools(dest):
+    paths = {}
+    for key,tool,rel in (("ANIMA_DIRECT_FETCH","DirectFetch.exe","Tools/DirectDownloader/app"),
+                         ("ANIMA_FLOWWATCH","FlowWatch.exe","Tools/FlowWatch/dist")):
+        exe = env_path(key) or local(shutil.which(tool))
+        if not exe:
+            exe = pick((p/rel/tool for d in [dest,HERE] for p in list(d.parents)[:3]), Path.is_file)
+        if exe and exe.is_file():
+            paths[key]=str(exe)
+    return paths
+
+
 def discover(a):
     dest = (a.upgrade or a.out).resolve()
     explicit = a.comfy.resolve() if a.comfy else env_path("ANIMA_COMFYUI")
@@ -202,13 +217,7 @@ def discover(a):
     trusted = [HERE,HERE.parent,dest.parent,HERE.parent/"Anima",dest.parent/"Anima"]
     if not node:
         paths["ANIMA_TOOLS_DIR"]=str(dest/"Runtime/disabled-node")
-    for key,tool,rel in (("ANIMA_DIRECT_FETCH","DirectFetch.exe","Tools/DirectDownloader/app"),
-                         ("ANIMA_FLOWWATCH","FlowWatch.exe","Tools/FlowWatch/dist")):
-        exe = env_path(key) or local(shutil.which(tool))
-        if not exe:
-            exe = pick((p/rel/tool for d in [dest,HERE] for p in list(d.parents)[:3]), Path.is_file)
-        if exe and exe.is_file():
-            paths[key]=str(exe)
+    paths.update(transfer_tools(dest))
     wheel_dirs = [d/sub for d in trusted for sub in ("wheels","Setup/wheels")]
     wheels = pick([a.wheels.resolve()] if a.wheels else wheel_dirs,
                   lambda p: p.is_dir() and any(p.glob("*.whl")))
@@ -285,94 +294,141 @@ def configure(root,port,studio_port,paths,models):
     (root/"Start_Studio.cmd").write_text(START,encoding="ascii",newline="\r\n")
 
 
-def dependencies(root,wheels):
-    if not wheels:
-        print("程序已组装。请准备依赖后运行 deploy.py --dependencies",root,"--wheels <目录>")
-        return
+def dependencies(root, wheels, *, upgrading=False):
+    for key, path in transfer_tools(root).items():
+        os.environ.setdefault(key, path)
     env_path = root/".venv"
+    if upgrading and not env_path.exists() and (root/"PromptStudio/.venv/pyvenv.cfg").is_file():
+        env_path = root/"PromptStudio/.venv"
     exe = env_path/("Scripts/python.exe" if os.name=="nt" else "bin/python")
-    if env_path.resolve()!=env_path:
+    if env_path.resolve()!=env_path or env_path.is_symlink():
         raise ValueError("请使用工作区独立的 .venv 目录")
-    if not env_path.exists():
-        venv.create(env_path,with_pip=True)
+    existing = env_path.exists()
+    if not existing:
+        venv.create(env_path, with_pip=True)
     if not (env_path/"pyvenv.cfg").is_file() or not exe.is_file():
         raise ValueError("独立虚拟环境不完整，已停止")
-    env = {k:v for k,v in os.environ.items() if not k.upper().startswith(("PIP_","PYTHON")) and not k.lower().endswith("_proxy")}
-    env.update(PIP_CONFIG_FILE=os.devnull,NO_PROXY="*",PIP_DISABLE_PIP_VERSION_CHECK="1",PIP_NO_INDEX="1")
-    pip = [exe,"-I","-m","pip","--disable-pip-version-check","--no-input"]
-    req = root/"PromptStudio/requirements.txt"
-    if digest(read(req))!=RECIPE["files"]["PromptStudio/requirements.txt"]["sha256"]:
-        raise ValueError("依赖清单与发行版不符")
-    subprocess.run([*pip,"install","--no-index","--only-binary=:all:","--no-cache-dir","--find-links",wheels,
-                    "-r",req],env=env,check=True)
-    subprocess.run([*pip,"check"],env=env,check=True)
-    subprocess.run([exe,"-I","-c","import flask, requests, websocket, PIL.Image"],env=env,check=True)
-    print("启动 Studio",root/"Start_Studio.cmd")
+    if upgrading and existing:
+        # A page upgrade uses the same isolated packages. Never upgrade a live venv in place.
+        check = ("import sys, pathlib; sys.path.insert(0, sys.argv[1]); "
+                 "from anima_studio.studio_dependencies import activate; "
+                 "activate(pathlib.Path(sys.argv[2]), installing=True, "
+                 "requirements=pathlib.Path(sys.argv[1])/'requirements.txt', "
+                 "wheels=pathlib.Path(sys.argv[3]) if sys.argv[3] else None); "
+                 "import flask, requests, websocket, PIL.Image")
+        result = subprocess.run([exe,"-I","-B","-c",check,HERE/"src/PromptStudio",root,wheels or ""])
+        if result.returncode:
+            raise ValueError("依赖准备失败，未替换程序。请检查网络或本地 wheels 后重试。")
+        return env_path
+    req = HERE/"src/PromptStudio/requirements.txt"
+    if digest(read(req)) != RECIPE["files"]["PromptStudio/requirements.txt"]["sha256"]:
+        raise ValueError("依赖清单与安装包不符")
+    studio_dependencies.install(exe, [wheels,root/"Setup/wheels",root/"wheels"], studio_dependencies._requirements(req))
+    subprocess.run([exe,"-I","-m","pip","--disable-pip-version-check","check"],check=True)
+    subprocess.run([exe,"-I","-B","-c","import flask, requests, websocket, PIL.Image"],check=True)
+    return env_path
 
 
-def migrate(root,base):
-    """One-time, explicit bootstrap for the published 0.1.0 assembly only."""
-    src = root/"PromptStudio"
+def add_launcher(root, env_path):
+    """Source-only installs may predate the Windows launcher. Never overwrite a custom one."""
+    launcher = root/"Start_Studio.cmd"
+    if launcher.exists() or launcher.is_symlink():
+        return
     runtime = root/"Runtime"
-    if not root.is_dir() or not src.is_dir() or not runtime.is_dir() or (runtime/"studio-update").exists():
-        raise ValueError("要求使用尚未迁移的 v0.1.0 组装目录")
-    cfg = json.loads((src/"config.json").read_bytes())
-    if listening(int(cfg["server"]["port"])):
-        raise ValueError("请先关闭要迁移的 v0.1.0 Studio，ComfyUI 可保持运行")
-    old = json.loads((HERE/"migration-0.1.0.json").read_bytes())
-    if RECIPE["version"]!="v0.1.1":
-        raise ValueError("首次迁移请使用 v0.1.1 正式安装包")
-    def verify(name):
-        p = root/name
-        if p.resolve()!=p or p.is_symlink() or not p.parent.is_dir():
-            raise ValueError("旧目录路径不安全 "+name)
-        actual = digest(read(p)) if p.is_file() else None
-        if p.exists() and not p.is_file() or actual != old[name]:
-            raise ValueError("不是原版文件或已有本地修改，未覆盖 "+name)
-        return p
-    for name in old:
-        if name not in RECIPE["files"] or not re.fullmatch(
-                r"PromptStudio/(app\.py|static/[\w.-]+\.(js|html|css)|anima_studio/\w+\.py)|Scripts/test_studio_release\.py",name):
-            raise ValueError("迁移清单含未知文件")
-        verify(name)
-    if (root/"Backups").resolve()!=root/"Backups" or runtime.resolve()!=runtime:
-        raise ValueError("请使用独立的备份和运行目录")
-    import datetime
-    backup = root/"Backups"/("Studio-v0.1.0-"+datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f"))
-    with tempfile.TemporaryDirectory(dir=root) as tmp:
+    paths, runner = runtime/"studio-paths.json", runtime/"start_studio.py"
+    if runner.exists() or runner.is_symlink() or paths.resolve()!=paths:
+        return
+    if not paths.exists():
+        paths.write_text("{}", encoding="utf8")
+    with runner.open("x",encoding="utf8") as out:
+        out.write(RUNNER)
+    with launcher.open("x",encoding="ascii",newline="\r\n") as out:
+        out.write(START.replace(".venv\\",str(env_path.relative_to(root))+"\\"))
+
+
+def installed(root):
+    runtime = root/"Runtime"
+    config = root/"PromptStudio/config.json"
+    if (not runtime.is_dir() or runtime.resolve()!=runtime or not config.is_file()
+            or config.resolve()!=config):
+        raise ValueError("请选择已有的 Studio 工作区，或指定一个全新目录")
+    if listening(int(json.loads(config.read_bytes())["server"]["port"])):
+        raise ValueError("请先关闭该工作区的 Studio，ComfyUI 可继续运行")
+    marker = root/studio_update.META
+    if marker.resolve()!=marker:
+        raise ValueError("安装记录不能是链接")
+    if marker.is_file():
+        raw = marker.read_bytes()
+        record = json.loads(raw)
+        if record["base"] != RECIPE["base"] or record["commit"] != RECIPE["commit"]:
+            raise ValueError("上游源码已更换，请使用新目录安装")
+        return raw, record
+    # The first distribution had no installation record. Recognise it by shipped files.
+    hashes = json.loads((HERE/"migration-0.1.0.json").read_bytes())
+    if marker.parent.exists() or digest(read(root/"PromptStudio/app.py")) != hashes["PromptStudio/app.py"]:
+        raise ValueError("无法确认 PromptStudio/app.py 的原始版本，未覆盖本地文件")
+    return None, {"version":"v0.1.0", "files":{k:{"sha256":v} for k,v in hashes.items()}}
+
+
+def migrate(root, base, wheels=None):
+    before, old = installed(root)
+    current = old["version"]
+    if not re.fullmatch(r"v\d+\.\d+\.\d+(?:-(?:alpha|beta)\.\d+)?", current):
+        raise ValueError("安装记录中的版本号无效")
+    plan = {}
+    with tempfile.TemporaryDirectory(dir=root.parent) as tmp:
         stage = Path(tmp).resolve()
-        materialize(base,stage,RECIPE)
-        save_installation(base,stage,RECIPE)
-        backup.mkdir(parents=True)
-        for name in old:
-            if old[name]:
-                (backup/name).parent.mkdir(exist_ok=True,parents=True)
-                shutil.copy2(verify(name),backup/name)
-        changed = []
+        materialize(base, stage, RECIPE)
+        save_installation(base, stage, RECIPE)
+        for name, entry in RECIPE["files"].items():
+            if not studio_update.PROGRAM.fullmatch(name):
+                continue
+            prior = old["files"].get(name, {}).get("sha256")
+            if prior == entry["sha256"]:
+                continue
+            path = studio_update.target(root, name)
+            saved = path.read_bytes() if path.is_file() else None
+            actual = digest(studio_update.normalized(saved)) if saved is not None else None
+            if actual == entry["sha256"]:
+                continue
+            if actual != prior:
+                raise ValueError("文件有本地改动，已保留原文件 " + name)
+            new = (stage/name).read_bytes()
+            if name.endswith(".py"):
+                compile(new, name, "exec")
+            plan[name] = (saved, new)
+        env_path=dependencies(root, wheels, upgrading=True)
+        marker = root/studio_update.META
+        manifest = (stage/studio_update.META).read_bytes()
+        if not plan and before == manifest:
+            add_launcher(root,env_path)
+            print("Studio 已是当前安装包版本。")
+            return
+        if listening(int(json.loads((root/"PromptStudio/config.json").read_bytes())["server"]["port"])):
+            raise ValueError("Studio 已启动，未替换程序")
+        job = studio_update.stage(root, current, RECIPE["version"], plan, before, manifest)
+        record = json.loads((job/"plan.json").read_bytes())
+        legacy = before is None
+        if legacy:
+            marker.parent.mkdir()
         try:
-            for name in old:
-                dest = verify(name)
-                (stage/name).replace(dest)
-                changed.append(name)
-            (stage/"Runtime/studio-update").rename(runtime/"studio-update")
+            if legacy:
+                (stage/studio_update.META).with_name("base").rename(marker.parent/"base")
+            studio_update.apply(root, job, record)
         except BaseException:
-            for name in reversed(changed):
-                p = root/name
-                if digest(read(p)) != RECIPE["files"][name]["sha256"]:
-                    continue
-                if old[name]:
-                    shutil.copy2(backup/name,p)
-                else:
-                    p.unlink()
+            studio_update.apply(root, job, record, undo=True)
+            if legacy and not marker.exists():
+                marker.parent.rename(job/"unused-installation")
             raise
-    print("已迁移至 v0.1.1，请按原方式启动。原程序备份",backup)
+    add_launcher(root,env_path)
+    print("Studio 已更新，原程序备份",job)
 
 
 def main():
-    parser=argparse.ArgumentParser(description="定位本机 ComfyUI，离线安装 AnimaStudio。不会更改 ComfyUI。")
+    parser=argparse.ArgumentParser(description="安装或更新 AnimaStudio，保留已有工作区。不会更改 ComfyUI。")
     modes=parser.add_mutually_exclusive_group()
     modes.add_argument("--check",action="store_true",help="只检测，不安装")
-    modes.add_argument("--upgrade",type=Path,help="明确指定已停止的 v0.1.0 工作区，迁移程序文件")
+    modes.add_argument("--upgrade",type=Path,help="更新已有 Studio 工作区并保留数据")
     modes.add_argument("--dependencies",type=Path,help="为已组装的新版工作区安装独立的离线依赖")
     parser.add_argument("--out",type=Path,default=HERE.parent/"MyStudio")
     for key in ["base","tags","comfy","models","tools","wheels"]:
@@ -380,26 +436,38 @@ def main():
     for key in ["comfy-port","studio-port"]:
         parser.add_argument("--"+key,type=int)
     a=parser.parse_args()
+    for name, path in vars(a).items():
+        if isinstance(path, Path):
+            setattr(a, name, Path(os.path.abspath(path)))
     if sys.version_info < (3,12):
         parser.error("请使用 Python 3.12 或更新版本")
     if any(n is not None and not 0<n<65536 for n in [a.comfy_port,a.studio_port]):
         parser.error("端口号应在 1 到 65535 之间")
     if a.dependencies:
-        if not a.wheels or not a.wheels.is_dir() or not (a.dependencies/"Runtime/studio-update/assembly.json").is_file():
-            parser.error("请同时指定新版工作区和 --wheels 目录")
-        dependencies(a.dependencies.resolve(),a.wheels.resolve())
+        if not (a.dependencies/studio_update.META).is_file():
+            parser.error("请指定已组装的工作区")
+        dependencies(a.dependencies.resolve(), a.wheels.resolve() if a.wheels else HERE/"wheels")
         return
-    if a.upgrade and a.base:
-        migrate(a.upgrade.resolve(),a.base.resolve())
+    existing=(a.upgrade or a.out).resolve()
+    if (a.upgrade or a.out).is_symlink() or (a.upgrade or a.out).is_junction():
+        parser.error("请直接指定工作区的实际目录")
+    if a.wheels and not a.wheels.is_dir():
+        parser.error("未找到指定的 wheels 目录")
+    if not a.check and (a.upgrade or existing.exists()):
+        base=pick([a.base.resolve()] if a.base else [
+            existing/"Runtime/studio-update/base", env_path("ANIMA_UPSTREAM"),
+            HERE.parent/"Upstream", HERE.parent/"AnimaPromptStudio"],base_ok)
+        if not base:
+            parser.error("找不到上游源码，请用 --base 指定解压后的源码目录")
+        wheels=pick([a.wheels.resolve()] if a.wheels else [
+            HERE/"wheels",HERE.parent/"wheels",existing.parent/"wheels",existing/"Setup/wheels"],Path.is_dir)
+        migrate(existing,base,wheels)
         return
     dest,base,tags,port,paths,models,wheels = discover(a)
     if a.check:
         return
     if not base:
         parser.error("找不到对应版本的上游源码，请用 --base 指定解压后的源码目录")
-    if a.upgrade:
-        migrate(dest,base)
-        return
     if not tags:
         parser.error("需要六个基础词表，请设置 --tags 或使用完整上游目录")
     if dest.exists() or dest.is_relative_to(base) or dest.is_relative_to(HERE):
@@ -418,13 +486,14 @@ def main():
         if dest.exists():
             raise FileExistsError(dest)
         stage.rename(dest)
+    dependencies(dest,wheels)
     print("Studio 地址",f"http://127.0.0.1:{ui}")
     print("如需映射工作区 LoRA 目录，启动 ComfyUI 时加 --extra-model-paths-config",dest/"extra_model_paths.yaml")
-    dependencies(dest,wheels)
+    print("启动 Studio",dest/"Start_Studio.cmd")
 
 
 if __name__=="__main__":
     try:
         main()
-    except (OSError,ValueError,subprocess.CalledProcessError) as e:
+    except (OSError,ValueError,KeyError,subprocess.SubprocessError) as e:
         raise SystemExit(f"部署未完成，{e}") from None

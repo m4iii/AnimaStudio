@@ -55,7 +55,9 @@ D:\AI\
 
 ### 2. 检查环境并安装
 
-在含 `Install.cmd` 的文件夹打开 PowerShell。已有适用的 [Python 依赖包](src/PromptStudio/requirements.txt) 时，把 `.whl` 文件放进 `wheels` 目录并跳过下一条命令。否则，确认可以直连 PyPI 后运行以下命令。
+**使用 main 分支源码时**，双击 `Install.cmd` 即可。安装器优先使用本地 `wheels`，缺包时通过 DirectFetch 和 FlowWatch 核验直连并从 PyPI 获取。已有 `MyStudio` 时会更新程序，保留作品和设置。离线安装可提前按[完整依赖清单](requirements.txt)准备 `.whl` 文件。
+
+**使用 v0.1.1 正式包时**，在含 `Install.cmd` 的文件夹打开 PowerShell。已有适用的 Python 依赖包时，把 `.whl` 文件放进 `wheels` 目录并跳过下一条命令。否则，确认可以直连 PyPI 后运行以下命令。
 
 ```powershell
 py -3.12 -m pip download --only-binary=:all: --dest .\wheels -r .\src\PromptStudio\requirements.txt
